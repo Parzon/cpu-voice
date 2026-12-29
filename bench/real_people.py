@@ -19,6 +19,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pyarrow.parquet as parquet
+from comparing import errors
 
 from cpu_voice.engines import Engines
 from cpu_voice.models import model_folder
@@ -69,19 +70,6 @@ def sentences() -> Iterator[tuple[bytes, str]]:
         if good and row["client_id"] not in speakers and len(speakers) < SPEAKERS:
             speakers.add(row["client_id"])
             yield row["audio"]["bytes"], row["sentence"]
-
-
-def errors(said: list[str], heard: list[str]) -> int:
-    """The fewest words to change, add or take away to get from one to the other."""
-    line = list(range(len(heard) + 1))
-    for row, word in enumerate(said, 1):
-        above, line[0] = line[0], row
-        for column, other in enumerate(heard, 1):
-            above, line[column] = (
-                line[column],
-                min(line[column] + 1, line[column - 1] + 1, above + (word != other)),
-            )
-    return line[-1]
 
 
 def main() -> None:

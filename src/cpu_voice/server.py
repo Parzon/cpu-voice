@@ -2,9 +2,9 @@
 
     POST /transcribe   the bytes of a sound file       -> the same JSON as the command, and "warnings"
                        ?expect=yes,no,not+now          -> also "expected": the phrase that was said, or null
-    POST /speak        {"text": "...", "voice": "..."} -> audio/wav, with X-Seconds
-                       with "timings": true            -> {"seconds", "words", "unreadable", "wav": base64}
-    GET /health        {"program": "cpu-voice", "version", "voices", "working"}
+    POST /speak        {"text": "...", "voice": "..."} -> audio/wav, with X-Seconds and X-Voice
+                       with "timings": true or false   -> {"seconds", "words", "unreadable", "voice", "wav": base64}
+    GET /health        {"program": "cpu-voice", "version", "voices", "default_voice", "working"}
 
 Only programs on this machine may ask. A web page may not: a request with an Origin or a foreign Host is refused.
 """
@@ -63,7 +63,9 @@ class Worker(Protocol):
     ) -> Transcript:
         """See `Engines.transcribe`."""
 
-    def speak(self, text: str, voice: str, write: "Callable[[NDArray[np.float32]], None]") -> Spoken:
+    def speak(
+        self, text: str, voice: str, write: "Callable[[NDArray[np.float32]], None]", *, timed: bool
+    ) -> Spoken:
         """See `Engines.speak`."""
 
 
@@ -78,8 +80,9 @@ class VoiceServer(ThreadingHTTPServer):
 
     daemon_threads = True
 
-    def __init__(self, port: int, worker: Worker) -> None:
+    def __init__(self, port: int, worker: Worker, voice: str) -> None:
         super().__init__((ADDRESS, port), _Handler)
+        self.voice = voice
         self.worker = worker
         self.turns = threading.BoundedSemaphore(MOST_AT_ONCE)
         self.working = 0
@@ -143,7 +146,10 @@ class _Handler(BaseHTTPRequestHandler):
             self.server.turns.release()
 
     def _health(self) -> str:
-        state = {"program": PROGRAM, "version": __version__, "voices": VOICES, "working": self.server.working}
+        state = {
+            "program": PROGRAM, "version": __version__, "voices": VOICES, "default_voice": self.server.voice,
+            "working": self.server.working,
+        }  # fmt: skip
         self._send_json(200, state)
         return "healthy"
 
@@ -174,7 +180,7 @@ class _Handler(BaseHTTPRequestHandler):
             raise _RefusedError(400, str(error)) from error
 
     def _speak(self) -> str:
-        text, voice, wants_timings = self._what_to_say(self.rfile.read(self._length(MOST_TEXT_BYTES)))
+        text, voice, timed = self._what_to_say(self.rfile.read(self._length(MOST_TEXT_BYTES)))
         pieces: list[NDArray[np.float32]] = []
         check = _deadline()
 
@@ -182,27 +188,28 @@ class _Handler(BaseHTTPRequestHandler):
             check()
             pieces.append(piece)
 
-        spoken = self.server.worker.speak(text, voice, keep)
+        spoken = self.server.worker.speak(text, voice, keep, timed=timed is True)
         wav = as_wav(np.concatenate(pieces), RATE)
-        if wants_timings:
+        if timed is not None:
             self._send_json(200, {**asdict(spoken), "wav": base64.b64encode(wav).decode()})
         else:
-            self._send(200, "audio/wav", wav, {"X-Seconds": f"{spoken.seconds:.3f}"})
-        return f"{len(text)} characters, {spoken.seconds:.1f} s of sound"
+            self._send(200, "audio/wav", wav, {"X-Seconds": f"{spoken.seconds:.3f}", "X-Voice": spoken.voice})
+        return f"{len(text)} characters by {spoken.voice}, {spoken.seconds:.1f} s of sound"
 
-    def _what_to_say(self, body: bytes) -> tuple[str, str, bool]:
+    def _what_to_say(self, body: bytes) -> tuple[str, str, bool | None]:
+        """The text, the voice, and "timings": whoever names it gets JSON, the others get the bare sound."""
         try:
             wish: Any = json.loads(body)
         except ValueError as error:
             raise _RefusedError(400, "the body is not JSON") from error
         if not isinstance(wish, dict) or not isinstance(wish.get("text"), str):
             raise _RefusedError(400, 'the body must look like {"text": "...", "voice": "..."}')
-        voice = wish.get("voice") or VOICES[0]
+        voice = wish.get("voice") or self.server.voice
         if voice not in VOICES:
             raise _RefusedError(400, f"the voices are {', '.join(VOICES)}")
         if len(wish["text"]) > MOST_CHARACTERS:
             raise TooLongError(f"the text has more than {MOST_CHARACTERS} characters")
-        return wish["text"], voice, wish.get("timings") is True
+        return wish["text"], voice, wish["timings"] is True if "timings" in wish else None
 
     def _length(self, most: int) -> int:
         written = self.headers.get("Content-Length", "")

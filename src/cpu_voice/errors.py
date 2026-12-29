@@ -9,5 +9,9 @@ class NotAudioError(VoiceError):
     """The file given is not something with sound in it."""
 
 
+class EngineError(VoiceError):
+    """A speaking engine cannot be loaded. Another one may still work."""
+
+
 class TooLongError(VoiceError):
     """More than the server takes in one request. The command line does it without the server."""

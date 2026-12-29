@@ -27,17 +27,20 @@ MARGIN_SECONDS = 0.05
 
 @dataclass(frozen=True)
 class Take:
-    """One batch as sound. `places[i]` is the sample where phoneme i begins; the last is where the last one ends."""
+    """One batch as sound. `places[i]` is the sample where sign i of the text begins; the last is where the last ends.
+
+    None when nobody asked for times and the engine does not know them anyway.
+    """
 
     sound: "NDArray[np.float32]"
-    places: "NDArray[np.float64]"
+    places: "NDArray[np.float64] | None"
 
 
 class Mouth(Protocol):
-    """What speaking needs from the voice model."""
+    """What speaking needs from a voice model."""
 
-    def say(self, phonemes: str) -> Take:
-        """Speak the phonemes of one batch."""
+    def say(self, text: str) -> Take:
+        """Speak one batch, written as this engine reads it: in phonemes or in letters."""
 
 
 @dataclass(frozen=True)
@@ -47,6 +50,8 @@ class Spoken:
     seconds: float
     words: list[TimedWord]
     unreadable: list[str]
+    voice: str = ""
+    """Who spoke. Filled in by the engines."""
 
 
 def speak(
@@ -58,7 +63,8 @@ def speak(
     """Say a text of any length, handing the sound on piece by piece.
 
     The timed words are `text.split()`: each once, in order, as written. A word without a sound of its own, such as
-    a lone dash, begins and ends where the word before it ended. Raises VoiceError when there is nothing to say.
+    a lone dash, begins and ends where the word before it ended. There are none when the mouth gives no times.
+    Raises VoiceError when there is nothing to say.
     """
     written = text.split()
     unreadable: list[str] = []
@@ -76,9 +82,9 @@ def speak(
         times |= {index: (begin + start, begin + end) for index, start, end in batch_times}
         samples += len(silence) + len(sound)
         pause = _pause_after(batch)
-    if not times:
+    if not samples:
         raise VoiceError("there is nothing to say: the text has no word that an English voice can read")
-    return Spoken(round(samples / RATE, 3), _in_order(written, times), unreadable)
+    return Spoken(round(samples / RATE, 3), _in_order(written, times) if times else [], unreadable)
 
 
 def _sounded(
@@ -101,10 +107,14 @@ def _perform(batch: Batch, mouth: Mouth) -> "tuple[NDArray[np.float32], list[tup
     margin = int(MARGIN_SECONDS * RATE)
     first, last = max(begin - margin, 0), min(end + margin, len(take.sound))
     sound = take.sound[first:last]
-    times = [
-        (index, max(start - first / RATE, 0.0), max(end - first / RATE, 0.0))
-        for index, start, end in word_times(take.sound, take.places, list(batch.spans()), RATE)
-    ]
+    times = (
+        []
+        if take.places is None
+        else [
+            (index, max(start - first / RATE, 0.0), max(end - first / RATE, 0.0))
+            for index, start, end in word_times(take.sound, take.places, list(batch.spans()), RATE)
+        ]
+    )
     return at_loudness(sound, RATE, LOUDNESS), times
 
 

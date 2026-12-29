@@ -146,6 +146,13 @@ PHONEMES = {
 }  # fmt: skip
 """In the alphabet of Kokoro's dictionary (misaki). The first lines are no words but helpers of the lists above."""
 
+AS_LETTERS = {
+    "ayemm": "A.M.", "peeyemm": "P.M.", "mpeg": "M peg", "rejex": "redge-ex", "NVIDIA": "En-vidia", "Nvidia": "En-vidia",
+    "Qwen": "Kwen", "ONNX": "Onnix", "Ollama": "Oh-lahma", "Zerodha": "Zeero-dha", "crore": "kror", "crores": "krors",
+    "Iyer": "Eye-er", "Suresh": "Sooresh", "Vikram": "Vickrum", "Sneha": "Snayha", "Venkatesh": "Venkataysh",
+}  # fmt: skip
+"""For a voice that reads letters (Phonon): how to write what it would say wrong, each tried by listening back."""
+
 UNITS = {
     "b": ("byte", "bytes"), "kb": ("kilobyte", "kilobytes"), "mb": ("megabyte", "megabytes"),
     "gb": ("gigabyte", "gigabytes"), "tb": ("terabyte", "terabytes"), "mib": ("mebibyte", "mebibytes"),
@@ -164,7 +171,7 @@ UNITS = {
     "mb/s": ("megabyte per second", "megabytes per second"), "mbps": ("megabit per second", "megabits per second"),
     "gbps": ("gigabit per second", "gigabits per second"), "fps": ("frame per second", "frames per second"),
     "px": ("pixel", "pixels"), "dpi": ("dot per inch", "dots per inch"), "bps": ("basis point", "basis points"),
-    "lb": ("pound", "pounds"), "lbs": ("pound", "pounds"), "oz": ("ounce", "ounces"), "ft": ("foot", "feet"),
+    "db": ("decibel", "decibels"), "lb": ("pound", "pounds"), "lbs": ("pound", "pounds"), "oz": ("ounce", "ounces"), "ft": ("foot", "feet"),
 }  # fmt: skip
 UNITS_ONLY_ATTACHED = {"b", "s", "m", "h", "g", "l", "v", "w"}
 """Single letters are units only when they touch the number: "5 m" may be anything, "5m" is a length."""

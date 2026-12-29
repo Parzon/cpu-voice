@@ -24,7 +24,7 @@ from typing import NoReturn
 from cpu_voice import __version__, remote
 from cpu_voice.errors import NotAudioError, VoiceError
 from cpu_voice.files import write_whole
-from cpu_voice.models import LISTENING, SPEAKING, VOICES, fetch, model_folder, open_from_web
+from cpu_voice.models import EVERYTHING, VOICES, default_voice, fetch, model_folder, open_from_web
 from cpu_voice.phrases import to_phrases
 
 THREADS = 8
@@ -51,7 +51,7 @@ def _parser() -> argparse.ArgumentParser:
     speak = commands.add_parser("speak", help="say the text on standard input")
     speak.add_argument("--out", type=Path, required=True, metavar="FILE.wav")
     speak.add_argument(
-        "--voice", choices=VOICES, default=VOICES[0], help="default %(default)s; b... is British"
+        "--voice", choices=VOICES, help="without it the server's, or $CPU_VOICE_DEFAULT, or zoey"
     )
     speak.add_argument("--timings", type=Path, metavar="FILE.json", help="write when each word is said")
     commands.add_parser("serve", help="keep the models in memory and answer on 127.0.0.1")
@@ -91,10 +91,10 @@ def _transcribe(file: Path, wish: str, port: int, models: Path) -> int:
     return 0
 
 
-def _speak(text: str, out: Path, voice: str, timings: Path | None, port: int, models: Path) -> int:
+def _speak(text: str, out: Path, voice: str | None, timings: Path | None, port: int, models: Path) -> int:
     if not out.parent.is_dir():
         raise VoiceError(f"there is no folder {out.parent}")
-    answer = remote.speak(port, text, voice)
+    answer = remote.speak(port, text, voice, timed=timings is not None)
     if answer:
         spoken, wav = answer
         if timings:
@@ -105,10 +105,14 @@ def _speak(text: str, out: Path, voice: str, timings: Path | None, port: int, mo
         from cpu_voice.sound import WavFile
         from cpu_voice.speak import RATE
 
+        voice = voice or default_voice(os.environ)
+        engines = Engines(models, _threads())
         with WavFile(out, RATE) as file:
-            spoken = asdict(Engines(models, _threads()).speak(text, voice, file.write))
+            spoken = asdict(engines.speak(text, voice, file.write, timed=timings is not None))
             if timings:
                 _write_timings(timings, spoken)
+    if voice and spoken["voice"] != voice:
+        print(f"the voice {voice} cannot be loaded, {spoken['voice']} spoke instead", file=sys.stderr)
     if unreadable := spoken["unreadable"]:
         some = " ".join(unreadable[:5])
         print(f"left out {len(unreadable)} words that no English voice can read: {some}", file=sys.stderr)
@@ -126,9 +130,12 @@ def _serve(port: int, models: Path) -> int:
     from cpu_voice.server import VoiceServer
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    voice = default_voice(os.environ)
     engines = Engines(models, _threads())
-    engines.warm_up()
-    with VoiceServer(port, engines) as server:  # it answers only now, so whoever finds it finds it warm
+    engines.warm_up(voice)
+    with VoiceServer(
+        port, engines, voice
+    ) as server:  # it answers only now, so whoever finds it finds it warm
         logging.info("ready on 127.0.0.1:%d", server.server_address[1])
         try:
             server.serve_forever()
@@ -158,7 +165,7 @@ def _run(arguments: argparse.Namespace) -> int:
             return _speak(text, arguments.out, arguments.voice, arguments.timings, arguments.port, models)
         case "serve":
             return _serve(arguments.port, models)
-    count = fetch(models, (*LISTENING, *SPEAKING), lambda line: print(line, file=sys.stderr), open_from_web)
+    count = fetch(models, EVERYTHING, lambda line: print(line, file=sys.stderr), open_from_web)
     print(f"{count} files fetched, all models are in {models}")
     return 0
 
