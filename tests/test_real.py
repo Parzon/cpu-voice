@@ -46,6 +46,24 @@ def test_what_is_said_is_what_is_heard(tmp_path, voice):
     assert ours == pytest.approx(theirs, abs=0.25)
 
 
+def test_a_word_in_a_long_silence_takes_little_memory(tmp_path):
+    """The server was killed for this once: 680 MB for one request that expected nine phrases, now 30."""
+    import tracemalloc
+
+    import numpy as np
+
+    from cpu_voice.ears import ListeningModels
+    from cpu_voice.models import model_folder
+
+    noise = np.random.default_rng(1).normal(0, 0.05, 28 * 16_000).astype(np.float32)
+    ears = ListeningModels(model_folder(os.environ), 8).for_one_recording()
+    tracemalloc.start()
+    ears.which(noise, ["yes", "no", "stop", "more", "next", "not now", "the third one", "on", "off"])
+    _, highest = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert highest < 100_000_000
+
+
 def test_noise_and_silence_have_no_words(tmp_path):
     for name, source in (
         ("silence", "anullsrc=duration=40"),
