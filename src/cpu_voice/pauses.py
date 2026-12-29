@@ -31,3 +31,20 @@ def has_speech(speech: Sequence[float], frames: int = 3) -> bool:
         if run >= frames:
             return True
     return False
+
+
+def where_spoken(speech: Sequence[float], start: float, end: float) -> tuple[float, float]:
+    """Take away the silence that a word was given at its start or end, in seconds.
+
+    Parakeet often begins a word that follows a pause too early and lets the word before the pause last too long.
+    A word in which no frame is speech keeps its times.
+    """
+    first, last = int(start / FRAME_SECONDS), min(int(end / FRAME_SECONDS), len(speech) - 1)
+    spoken = [index for index in range(first, last + 1) if speech[index] >= SPEECH]
+    if not spoken:
+        return start, end
+    if spoken[0] > first:
+        start = spoken[0] * FRAME_SECONDS
+    if spoken[-1] < last:
+        end = (spoken[-1] + 1) * FRAME_SECONDS
+    return start, end

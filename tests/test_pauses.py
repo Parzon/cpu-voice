@@ -1,4 +1,4 @@
-from cpu_voice.pauses import best_cut, has_speech
+from cpu_voice.pauses import FRAME_SECONDS, best_cut, has_speech, where_spoken
 
 
 def test_the_cut_is_in_the_middle_of_the_longest_pause():
@@ -30,3 +30,15 @@ def test_a_click_is_not_speech():
     assert not has_speech([])
     assert not has_speech([0.0, 0.9, 0.0, 0.9, 0.9, 0.0])
     assert has_speech([0.0, 0.9, 0.9, 0.9, 0.0])
+
+
+def test_a_word_loses_the_silence_it_was_given():
+    speech = [0.0] * 10 + [0.9] * 5 + [0.0] * 10
+    start, end = where_spoken(speech, 4 * FRAME_SECONDS, 21 * FRAME_SECONDS)
+    assert (start, end) == (10 * FRAME_SECONDS, 15 * FRAME_SECONDS)
+
+
+def test_a_word_inside_speech_or_too_quiet_to_be_noticed_keeps_its_times():
+    assert where_spoken([0.9] * 20, 0.1, 0.4) == (0.1, 0.4)
+    assert where_spoken([0.0] * 20, 0.1, 0.4) == (0.1, 0.4)
+    assert where_spoken([0.9] * 5, 0.1, 5.0)[1] == 5.0

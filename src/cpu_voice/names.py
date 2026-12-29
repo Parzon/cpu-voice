@@ -140,9 +140,9 @@ PHONEMES = {
     "Qwen": "kwˈɛn", "Kokoro": "kˈOkəɹˌO", "Claude": "klˈɔd", "Anthropic": "ænθɹˈɑpɪk", "Mistral": "mˌistɹˈɑl",
     "NVIDIA": "ɛnvˈɪdiə", "Nvidia": "ɛnvˈɪdiə", "CUDA": "kˈudə", "ONNX": "ˈɑnɪks", "Ollama": "Olˈɑmə",
     "Ubuntu": "ubˈuntu", "Kubernetes": "kˌubəɹnˈɛtiz", "Gemini": "ʤˈɛmənˌI", "Llama": "lˈɑmə", "llama": "lˈɑmə",
-    "Zerodha": "zɪɹˈOdə", "Bengaluru": "bˈɛŋɡəlˌuɹu", "Mumbai": "mʊmbˈI", "Hyderabad": "hˈIdəɹəbˌæd",
+    "Zerodha": "zɪɹˈOdə", "Bengaluru": "bˈɛŋɡəlˌuɹu", "Mumbai": "mʊmbˈI", "Hyderabad": "hˈIdəɹəbˌɑd",
     "Diwali": "dɪwˈɑli", "Rupee": "ɹupˈi", "rupee": "ɹupˈi", "rupees": "ɹupˈiz", "lakh": "lˈæk", "crore": "kɹˈɔɹ",
-    "lakhs": "lˈæks", "crores": "kɹˈɔɹz", "Sensex": "sˈɛnsɛks", "Hinglish": "hˈɪŋɡlɪʃ", "Modi": "mˈOdi",
+    "lakhs": "lˈæks", "crores": "kɹˈɔɹz", "Sensex": "sˈɛnsɛks", "Hinglish": "hˈɪŋɡlɪʃ", "Modi": "mˈOdi", "Iyer": "ˈIəɹ",
 }  # fmt: skip
 """In the alphabet of Kokoro's dictionary (misaki). The first lines are no words but helpers of the lists above."""
 

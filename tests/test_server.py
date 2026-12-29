@@ -181,6 +181,7 @@ def test_the_command_uses_a_running_server(port, tmp_path, monkeypatch, capsys):
 
     note.write_bytes(b"not sound")
     assert main(["transcribe", str(note), "--port", str(port)]) == 2
+    assert capsys.readouterr().err == "note.m4a is not a sound file\n"
 
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"Hello world")))
     out_file, times = tmp_path / "a.wav", tmp_path / "a.json"

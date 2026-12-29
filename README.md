@@ -45,9 +45,41 @@ cpu-voice transcribe note.m4a
 
 The models go to `~/local-ai/models-cpu/cpu-voice`, or to `$CPU_VOICE_MODELS`.
 
+## Measured
+
+On 29 December 2026, on a processor with 24 threads of which this uses 8, while other programs kept it half busy.
+
+| What | Result |
+|---|---|
+| Transcribe 8 minutes of clear read English (LibriSpeech, 73 clips) | 3.3% word errors, 54 times faster than real time |
+| Transcribe one hour | 67 s, 1.9 GB of memory at most |
+| Speak 717 words, five minutes of news with prices, dates, model names | 46 s for 296 s of sound, 1.0 GB |
+| Transcribe that sound again and compare | 4.6% word errors, nearly all of them only spelling ("e.g." heard as "for example"). By hand: 3 of 717 words were heard as another word, and 4 names spelled otherwise |
+| Word times of `speak`, against a forced aligner (wav2vec2) on the same 717 words | half within 0.02 s, 90% within 0.05 s, 99% within 0.09 s, after taking off a constant 0.014 s |
+| Word starts of `transcribe`, against the times of `speak` | half within 0.05 s, 90% within 0.12 s |
+| Command without a server, 3.5 s voice note / 12-word reply | 1.8 s / 1.8 s |
+| Server, the same / the same | 0.17 to 0.21 s / 0.41 to 0.62 s, both at once 0.24 s / 0.45 to 0.61 s |
+| Memory of the server | 1.7 GB, 2.4 GB after requests of five minutes |
+
+## Is it right for your voice?
+
+Nobody has tested it with Indian English. One voice note answers that. Read this aloud into the phone, the way you normally talk, and send the file to the server:
+
+> On Tuesday I spoke to Priya about the budget. She wants three quotes before Friday, and the cheapest one so far is forty-two thousand rupees. Please remind me to call the plumber tomorrow morning, move the dentist to the ninth of January, and add milk, onions and coriander to the shopping list. The new model runs on the server in the other room, and it answers in less than a second.
+
+Then `cpu-voice transcribe note.m4a`, and count the wrong words. The text has 71 words: up to three wrong is as good as the measurement above, and more than eight means that another model is worth trying.
+
 ## How it is built
 
 Python 3.12, ONNX Runtime, numpy. See [docs/architecture.md](docs/architecture.md).
+
+## Limits
+
+- It speaks English only, and leaves out words in other scripts with a warning. Transcribing knows 25 European languages; Hindi and Marathi are not among them.
+- A comma or full stop in a transcript is the model's guess. It does not say who is speaking.
+- Unknown names are pronounced by a small model that gets about one word in six wrong.
+- A date like 3/4/2026 is read as the third of April.
+- Tried on Linux only. It needs ffmpeg.
 
 ## Licence
 
