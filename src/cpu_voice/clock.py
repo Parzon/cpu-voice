@@ -63,6 +63,7 @@ class Clock:
         options = onnxruntime.SessionOptions()
         options.intra_op_num_threads = threads
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        options.enable_mem_pattern = options.enable_cpu_mem_arena = False  # rarely used: give the memory back
         self._session = onnxruntime.InferenceSession(
             folder / "clock" / "model_int8.onnx", options, providers=["CPUExecutionProvider"]
         )

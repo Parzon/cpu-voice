@@ -67,7 +67,7 @@ On 29 December 2026, on a processor with 24 threads of which this uses 8, while 
 | Command without a server, 3.5 s voice note / 12-word reply | 1.8 s / 0.7 s |
 | Server, 3.5 s voice note | 0.17 to 0.21 s; 0.22 s while it also speaks |
 | Server, reply of 1 word / 12 words / 19 words | `zoey` 0.08 s / 0.21 s / 0.37 s; `af_heart` needs 0.41 to 0.62 s for the 12 words |
-| Memory of the server | 1.4 GB at the start, 3.5 GB at most in a soak under a cap of 5 GB: 12 rounds in 8 minutes, each with 123 recordings of up to 223 s that expected 27 phrases, three at once, and 15 texts spoken meanwhile. It grew in steps until round 6 and stayed level after that |
+| Memory of the server | 1.5 GB at the start, 3.9 GB at most in a soak under a cap of 5 GB: 8 rounds in 7 minutes, each with 123 recordings of up to 223 s that expected 27 phrases, three at once, and 15 texts spoken meanwhile, most by `zoey`, some by `af_heart`, some with word times. It last grew in round 6 |
 
 ## Is it right for your voice?
 

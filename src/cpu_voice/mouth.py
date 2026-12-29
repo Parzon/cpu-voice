@@ -24,6 +24,7 @@ class SpeakingModel:
         options = onnxruntime.SessionOptions()
         options.intra_op_num_threads = threads
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")  # waiting threads sleep
+        options.enable_mem_pattern = False  # or it keeps memory for every length of text it ever met
         self._folder = folder / "kokoro"
         self._session = onnxruntime.InferenceSession(
             self._folder / "model.onnx", options, providers=["CPUExecutionProvider"]
