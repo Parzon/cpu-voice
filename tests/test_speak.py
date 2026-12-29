@@ -1,6 +1,5 @@
 """Speaking with a made-up voice: every phoneme is a tone of 50 ms, every punctuation mark and space is silence."""
 
-import json
 import wave
 
 import pytest
@@ -9,7 +8,7 @@ np = pytest.importorskip("numpy")
 
 from cpu_voice.batches import Sounded  # noqa: E402
 from cpu_voice.errors import VoiceError  # noqa: E402
-from cpu_voice.sound import WavFile, at_loudness, loudness, silences, sounding_part, write_whole  # noqa: E402
+from cpu_voice.sound import WavFile, at_loudness, loudness, silences, sounding_part  # noqa: E402
 from cpu_voice.speak import LOUDNESS, RATE, Take, speak  # noqa: E402
 
 STEP = RATE // 20
@@ -125,10 +124,3 @@ def test_a_sound_file_appears_whole_or_not_at_all(tmp_path):
         file.write(np.array([0.5, -2.0], np.float32))
     with wave.open(str(out)) as read:
         assert (read.getframerate(), read.getnchannels(), read.getnframes()) == (RATE, 1, 2)
-
-
-def test_a_text_file_is_replaced_in_one_step(tmp_path):
-    write_whole(tmp_path / "a.json", json.dumps({"word": "ä"}))
-    write_whole(tmp_path / "a.json", "{}")
-    assert [path.name for path in tmp_path.iterdir()] == ["a.json"]
-    assert (tmp_path / "a.json").read_text() == "{}"

@@ -15,39 +15,50 @@ if TYPE_CHECKING:
 LONGEST = 510
 
 
-class ModelMouth:
-    """Kokoro with one voice."""
+class SpeakingModel:
+    """Kokoro, loaded once and safe to share between threads."""
 
-    def __init__(self, folder: Path, voice: str, threads: int) -> None:
+    def __init__(self, folder: Path, threads: int) -> None:
         options = onnxruntime.SessionOptions()
         options.intra_op_num_threads = threads
-        kokoro = folder / "kokoro"
+        self._folder = folder / "kokoro"
         self._session = onnxruntime.InferenceSession(
-            kokoro / "model.onnx", options, providers=["CPUExecutionProvider"]
+            self._folder / "model.onnx", options, providers=["CPUExecutionProvider"]
         )
-        self._numbers: dict[str, int] = json.loads((kokoro / "tokenizer.json").read_text("utf-8"))["model"][
-            "vocab"
-        ]
-        self._styles: NDArray[np.float32] = np.fromfile(kokoro / f"{voice}.bin", np.float32).reshape(
-            -1, 1, 256
-        )
+        tokenizer = json.loads((self._folder / "tokenizer.json").read_text("utf-8"))
+        self._numbers: dict[str, int] = tokenizer["model"]["vocab"]
 
-    def say(self, phonemes: str) -> Take:
+    def with_voice(self, voice: str) -> "ModelMouth":
+        """A mouth with one of the voices."""
+        styles = np.fromfile(self._folder / f"{voice}.bin", np.float32).reshape(-1, 1, 256)
+        return ModelMouth(self, styles)
+
+    def say(self, phonemes: str, styles: "NDArray[np.float32]") -> Take:
         """Speak one batch. A phoneme Kokoro does not know is passed over and lasts no time."""
         phonemes = phonemes[:LONGEST]
         known = [self._numbers.get(phoneme) for phoneme in phonemes]
         tokens = [number for number in known if number is not None]
-        sound, lengths = self._session.run(
+        waves, lengths = self._session.run(
             ["waveform", "durations"],
             {
                 "input_ids": np.array([[0, *tokens, 0]], np.int64),
-                "style": self._styles[min(len(tokens), len(self._styles)) - 1],
+                "style": styles[min(len(tokens), len(styles)) - 1],
                 "speed": np.ones(1, np.float32),
             },
         )
+        sound = waves[0]
         frames = np.concatenate(([0.0], np.cumsum(lengths[0])))
-        sound = sound[0]
-        per_frame = len(sound) / frames[-1]
         spoken = np.array([number is not None for number in known], np.int64)
         first = 1 + np.concatenate(([0], np.cumsum(spoken)))  # the first token is a mark for the beginning
-        return Take(sound, frames[first] * per_frame)
+        return Take(sound, frames[first] * len(sound) / frames[-1])
+
+
+class ModelMouth:
+    """Kokoro with one voice."""
+
+    def __init__(self, model: SpeakingModel, styles: "NDArray[np.float32]") -> None:
+        self._model, self._styles = model, styles
+
+    def say(self, phonemes: str) -> Take:
+        """Speak one batch."""
+        return self._model.say(phonemes, self._styles)

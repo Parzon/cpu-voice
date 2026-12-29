@@ -2,7 +2,7 @@
 
 Speech to text and text to speech on the CPU, with exact word times, in one small command.
 
-**Status:** `transcribe` and `speak` work. `serve`, which keeps the models in memory, is next.
+**Status:** works; first version of 29 December 2026.
 
 ## What it does
 
@@ -20,6 +20,16 @@ $ cat news.json
 ```
 
 The timed words are the text's own words, each once, in order, as written, whatever they became when read aloud. Voices: `af_heart` (default), `af_bella`, `am_michael`, and with a British accent `bf_emma`, `bm_george`. They are the model's own stock voices; the program has no way to copy a person's voice. A name that is said wrong gets a line in [names.py](src/cpu_voice/names.py).
+
+**Without waiting for the models.** `cpu-voice serve` keeps them in memory, on 127.0.0.1:9961 only. The two commands use it by themselves when it runs, and other programs can ask it directly:
+
+```
+$ curl -s --data-binary @note.m4a http://127.0.0.1:9961/transcribe
+$ curl -s -d '{"text": "Your next meeting is at half past ten.", "voice": "af_heart"}' http://127.0.0.1:9961/speak > reply.wav
+$ curl -s http://127.0.0.1:9961/health
+```
+
+`/speak` answers with a WAV file and `X-Seconds`; with `"timings": true` in the request, with JSON that holds the word times and the WAV file in base64. An error is a status and `{"error": "one sentence"}`. It takes at most 5 minutes of sound or 3,000 characters at a time; the commands do longer work themselves. [docs/cpu-voice.service](docs/cpu-voice.service) runs it from the start of the machine.
 
 ## Run it
 
