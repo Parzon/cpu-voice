@@ -40,11 +40,12 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-  main["__main__"] --> remote & server & engines & models & files & sound & speak
-  server --> listen & speak & sound & models
+  main["__main__"] --> phrases & remote & server & engines & models & files & sound & speak
+  server --> phrases & listen & speak & sound & models
   engines --> models & decode & ears & listen & phonemes & spelling & mouth & speak
-  ears --> listen & english
-  listen --> decode & pauses & timing
+  ears --> listen & english & phrases & expecting
+  listen --> decode & pauses & timing & phrases
+  expecting --> phrases
   mouth --> speak
   phonemes --> sentences & spelling & batches & names
   speak --> sentences & batches & aligning & sound & timing
@@ -62,9 +63,11 @@ flowchart TB
 | `models` | Which model files, which version, where; `fetch` them | `errors` | takes the network as a function |
 | `decode` | Any file as a stream of samples | `errors` | runs ffmpeg |
 | `pauses` | Where a long recording may be cut | | yes |
-| `listen` | Sound to words: cut, let the engine hear, one time line | `decode`, `pauses`, `timing` | takes the engine as an argument |
+| `listen` | Sound to words: cut, let the engine hear, one time line | `decode`, `pauses`, `timing`, `phrases` | takes the engine as an argument |
+| `phrases` | Phrases a caller expects, and how the model would write them | | yes |
+| `expecting` | Which expected phrase the sound was, by probability | `phrases` | yes |
 | `english` | Which pieces of words an English transcript may contain | | yes |
-| `ears` | The listening engine: Parakeet, kept to English, and Silero | `listen`, `english` | runs models |
+| `ears` | The listening engine: Parakeet, kept to English, and Silero | `listen`, `english`, `phrases`, `expecting` | runs models |
 | `numerals` | Numbers as words | | yes |
 | `names` | The lists: abbreviations, units, names and how to say them | | data |
 | `reading` | What one written word sounds like: money, dates, addresses, model names | `numerals`, `names` | yes |
@@ -89,6 +92,8 @@ flowchart TB
 **Exact word times.** `text.split()` numbers the written words, and every step keeps the number: "$3.5" becomes "three point five", then `θɹˈi pˈYnt fˈIv`, then a range of phonemes, then a range of samples. Kokoro says how long each phoneme lasts, 50 ms late and with the silence of a comma counted to the word before it. So `aligning` moves the places, and where the sound itself is silent between two words, the edges of that silence are the times.
 
 **Batches.** Kokoro is best with 100 to 200 phonemes and takes at most 510. Whole sentences are put together; only a sentence of more than 400 is cut, at the comma nearest its middle. Each batch loses the silence around it, is brought to the same loudness, and gets the pause that its end calls for.
+
+**An expected phrase.** With `expect=yes,no`, the text is written as always. Then the decoder is asked how probable each phrase is for the same sound, along its best way through time, and the best phrase is given as `expected` when the written text is at most 7 times likelier. Only speech of up to three seconds is compared. The sound goes through the large part of the model once, so this costs about 20 ms.
 
 **A request to the server** passes these gates in order: the Host is this machine and there is no Origin (403), the path exists (404), one of two places is free within 20 s (503), the length is given and small enough (411, 413), it is sound or JSON (415, 400), there is something to say (422). Between pieces of work the clock is checked (60 s, 503). Every failure is `{"error": "one sentence"}`, and the log gets one line without a word of what was said.
 

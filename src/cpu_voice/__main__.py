@@ -25,6 +25,7 @@ from cpu_voice import __version__, remote
 from cpu_voice.errors import NotAudioError, VoiceError
 from cpu_voice.files import write_whole
 from cpu_voice.models import LISTENING, SPEAKING, VOICES, fetch, model_folder, open_from_web
+from cpu_voice.phrases import to_phrases
 
 THREADS = 8
 PORT = 9961
@@ -44,6 +45,9 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     transcribe = commands.add_parser("transcribe", help="what is said in a file, as JSON on standard output")
     transcribe.add_argument("file", type=Path, help="anything ffmpeg reads: m4a, mp3, wav, mp4, ...")
+    transcribe.add_argument(
+        "--expect", default="", metavar="yes,no,...", help='likely phrases; "expected" then says which it was'
+    )
     speak = commands.add_parser("speak", help="say the text on standard input")
     speak.add_argument("--out", type=Path, required=True, metavar="FILE.wav")
     speak.add_argument(
@@ -62,15 +66,20 @@ def _parser() -> argparse.ArgumentParser:
 # answers.
 
 
-def _transcribe(file: Path, port: int, models: Path) -> int:
+def _transcribe(file: Path, wish: str, port: int, models: Path) -> int:
     if not file.is_file():
         raise VoiceError(f"there is no file {file}")
-    answer = remote.transcribe(port, file)
+    try:
+        expect = to_phrases(wish)
+    except ValueError as error:
+        raise VoiceError(str(error)) from error
+    answer = remote.transcribe(port, file, expect)
     if answer is None:
         from cpu_voice.engines import Engines
+        from cpu_voice.listen import to_json
 
         complaints: list[str] = []
-        answer = asdict(Engines(models, _threads()).transcribe(file, complaints))
+        answer = to_json(Engines(models, _threads()).transcribe(file, complaints, expect=expect), expect)
     else:
         complaints = answer.pop("warnings", [])
     if complaints:
@@ -143,7 +152,7 @@ def _run(arguments: argparse.Namespace) -> int:
     models = model_folder(os.environ)
     match arguments.command:
         case "transcribe":
-            return _transcribe(arguments.file, arguments.port, models)
+            return _transcribe(arguments.file, arguments.expect, arguments.port, models)
         case "speak":
             text = _standard_input()
             return _speak(text, arguments.out, arguments.voice, arguments.timings, arguments.port, models)

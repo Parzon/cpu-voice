@@ -21,6 +21,7 @@ class SpeakingModel:
     def __init__(self, folder: Path, threads: int) -> None:
         options = onnxruntime.SessionOptions()
         options.intra_op_num_threads = threads
+        options.add_session_config_entry("session.intra_op.allow_spinning", "0")  # waiting threads sleep
         self._folder = folder / "kokoro"
         self._session = onnxruntime.InferenceSession(
             self._folder / "model.onnx", options, providers=["CPUExecutionProvider"]

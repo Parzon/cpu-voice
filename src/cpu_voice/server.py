@@ -1,6 +1,7 @@
 """The warm server: the models stay in memory and short requests are answered at once.
 
     POST /transcribe   the bytes of a sound file       -> the same JSON as the command, and "warnings"
+                       ?expect=yes,no,not+now          -> also "expected": the phrase that was said, or null
     POST /speak        {"text": "...", "voice": "..."} -> audio/wav, with X-Seconds
                        with "timings": true            -> {"seconds", "words", "unreadable", "wav": base64}
     GET /health        {"program": "cpu-voice", "version", "voices", "working"}
@@ -14,18 +15,20 @@ import logging
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
+from urllib.parse import parse_qs
 
 import numpy as np
 
 from cpu_voice import __version__
 from cpu_voice.errors import NotAudioError, TooLongError, VoiceError
-from cpu_voice.listen import Transcript
+from cpu_voice.listen import Transcript, to_json
 from cpu_voice.models import VOICES
+from cpu_voice.phrases import to_phrases
 from cpu_voice.sound import as_wav
 from cpu_voice.speak import RATE, Spoken
 
@@ -51,7 +54,12 @@ class Worker(Protocol):
     """What the server needs from the engines."""
 
     def transcribe(
-        self, file: Path, complaints: list[str], most_seconds: float | None, on_the_way: Callable[[], None]
+        self,
+        file: Path,
+        complaints: list[str],
+        most_seconds: float | None,
+        on_the_way: Callable[[], None],
+        expect: Sequence[str],
     ) -> Transcript:
         """See `Engines.transcribe`."""
 
@@ -87,7 +95,10 @@ class _Handler(BaseHTTPRequestHandler):
         self._answer(self._health if self.path == "/health" else None, waits=False)
 
     def do_POST(self) -> None:
-        self._answer({"/transcribe": self._transcribe, "/speak": self._speak}.get(self.path), waits=True)
+        self._answer(
+            {"/transcribe": self._transcribe, "/speak": self._speak}.get(self.path.partition("?")[0]),
+            waits=True,
+        )
 
     def _answer(self, work: Callable[[], str] | None, *, waits: bool) -> None:
         """Check who asks, do the work, and turn every failure into a status and one sentence."""
@@ -112,7 +123,7 @@ class _Handler(BaseHTTPRequestHandler):
             log.exception("%s failed", self.path[:40])
             done = self._fail(500, "something is wrong in cpu-voice; its log says what")
         if waits:
-            log.info("%s: %s, %.2f s", self.path[:40], done, time.monotonic() - begin)
+            log.info("%s: %s, %.2f s", self.path.partition("?")[0][:40], done, time.monotonic() - begin)
 
     def _check_caller(self) -> None:
         port = self.server.server_address[1]
@@ -137,6 +148,7 @@ class _Handler(BaseHTTPRequestHandler):
         return "healthy"
 
     def _transcribe(self) -> str:
+        expect = self._expected_phrases()
         length = self._length(MOST_SOUND_BYTES)
         complaints: list[str] = []
         with tempfile.NamedTemporaryFile(prefix="cpu-voice-") as file:  # ffmpeg must be able to jump in it
@@ -147,12 +159,19 @@ class _Handler(BaseHTTPRequestHandler):
             file.flush()
             try:
                 transcript = self.server.worker.transcribe(
-                    Path(file.name), complaints, MOST_SOUND_SECONDS, _deadline()
+                    Path(file.name), complaints, MOST_SOUND_SECONDS, _deadline(), expect
                 )
             except NotAudioError as error:
                 raise NotAudioError(str(error).replace(Path(file.name).name, "this")) from error
-        self._send_json(200, {**asdict(transcript), "warnings": complaints})
+        self._send_json(200, {**to_json(transcript, expect), "warnings": complaints})
         return f"{transcript.seconds:.1f} s of sound"
+
+    def _expected_phrases(self) -> list[str]:
+        wish = parse_qs(self.path.partition("?")[2]).get("expect", [""])[0]
+        try:
+            return to_phrases(wish)
+        except ValueError as error:
+            raise _RefusedError(400, str(error)) from error
 
     def _speak(self) -> str:
         text, voice, wants_timings = self._what_to_say(self.rfile.read(self._length(MOST_TEXT_BYTES)))

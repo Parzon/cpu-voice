@@ -4,7 +4,7 @@ import pytest
 
 np = pytest.importorskip("numpy")
 
-from cpu_voice.listen import LONGEST_SECONDS, RATE, Token, transcribe  # noqa: E402
+from cpu_voice.listen import LONGEST_SECONDS, RATE, Token, to_json, transcribe  # noqa: E402
 
 
 class SecondsAsWords:
@@ -100,3 +100,41 @@ def test_signs_the_model_makes_for_itself_are_never_written():
         == "Idea Paint the shed."
     )
     assert transcribe([sound], Says("<unk>")).text == ""
+
+
+class Undecided(Says):
+    """Writes "Now" and thinks that it was "no"."""
+
+    def __init__(self):
+        super().__init__(" Now")
+        self.asked = []
+
+    def which(self, sound, phrases):
+        self.asked.append(tuple(phrases))
+        return "no"
+
+
+def test_an_expected_phrase_is_told_and_the_text_stays_as_it_was_heard():
+    transcript = transcribe([np.zeros(RATE, np.float32)], Undecided(), ["yes", "no"])
+    assert (transcript.text, transcript.expected) == ("Now", "no")
+    assert to_json(transcript, ["yes", "no"])["expected"] == "no"
+
+
+def test_nobody_who_expects_nothing_is_told_about_it():
+    ears = Undecided()
+    transcript = transcribe([np.zeros(RATE, np.float32)], ears)
+    assert ears.asked == []
+    assert set(to_json(transcript, [])) == {"text", "seconds", "words"}
+
+
+def test_a_text_that_is_a_phrase_needs_no_comparison_of_sounds():
+    ears = Undecided()
+    ears.tokens = [Token(" Not", 0, 0.1), Token(" now.", 0.1, 0.2)]
+    assert transcribe([np.zeros(RATE, np.float32)], ears, ["no", "not now"]).expected == "not now"
+
+
+def test_long_speech_is_no_short_answer():
+    ears = Undecided()
+    assert transcribe([np.zeros(5 * RATE, np.float32)], ears, ["no"]).expected is None
+    assert transcribe([np.zeros(70 * RATE, np.float32)], ears, ["no"]).expected is None
+    assert ears.asked == []

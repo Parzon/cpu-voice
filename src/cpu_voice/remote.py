@@ -3,8 +3,10 @@
 import base64
 import http.client
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 from cpu_voice.errors import NotAudioError, VoiceError
 
@@ -14,12 +16,13 @@ WAIT_SECONDS = 90.0
 MOST_BYTES = 30_000_000
 
 
-def transcribe(port: int, file: Path) -> dict[str, Any] | None:
+def transcribe(port: int, file: Path, expect: Sequence[str] = ()) -> dict[str, Any] | None:
     """The server's transcript of a file, or None: no server, or the file is too long for it."""
     if file.stat().st_size > MOST_BYTES or not is_there(port):
         return None
     try:
-        return _ask(port, "/transcribe", file.read_bytes())
+        wish = f"?{urlencode({'expect': ','.join(expect)})}" if expect else ""
+        return _ask(port, f"/transcribe{wish}", file.read_bytes())
     except NotAudioError as error:  # the server knows no name
         raise NotAudioError(str(error).replace("this", file.name, 1)) from error
 

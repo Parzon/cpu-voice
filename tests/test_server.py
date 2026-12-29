@@ -27,7 +27,8 @@ class Worker:
     def __init__(self):
         self.files, self.together, self.most_together, self.lock = [], 0, 0, threading.Lock()
 
-    def transcribe(self, file, complaints, most_seconds, on_the_way):
+    def transcribe(self, file, complaints, most_seconds, on_the_way, expect):
+        self.expect = expect
         self.files.append(file)
         content = file.read_bytes().decode()
         if content == "not sound":
@@ -45,7 +46,7 @@ class Worker:
             self.together -= 1
         if content == "cut off":
             complaints.append("partial file")
-        return Transcript(content, 1.5, [TimedWord(content, 0.1, 0.4)])
+        return Transcript(content, 1.5, [TimedWord(content, 0.1, 0.4)], "no" if "no" in expect else None)
 
     def speak(self, text, voice, write):
         if not text.strip():
@@ -91,6 +92,20 @@ def test_transcribe_gives_the_same_shape_as_the_command_and_keeps_no_sound(port,
         "text": "hello", "seconds": 1.5, "words": [{"word": "hello", "start": 0.1, "end": 0.4}], "warnings": [],
     }  # fmt: skip
     assert not worker.files[0].exists()
+
+
+def test_likely_phrases_are_passed_on_and_answered(port, worker, tmp_path, capsys):
+    _, body, _ = ask(port, "POST", "/transcribe?expect=yes,no,not+now", b"now")
+    assert worker.expect == ["yes", "no", "not now"]
+    assert (json.loads(body)["text"], json.loads(body)["expected"]) == ("now", "no")
+    assert json.loads(ask(port, "POST", "/transcribe?expect=yes", b"now")[1])["expected"] is None
+    assert ask(port, "POST", "/transcribe?expect=%D1%81", b"now")[0] == 400
+
+    note = tmp_path / "note.m4a"
+    note.write_bytes(b"now")
+    assert main(["transcribe", str(note), "--expect", "yes,no", "--port", str(port)]) == 0
+    assert json.loads(capsys.readouterr().out)["expected"] == "no"
+    assert main(["transcribe", str(note), "--expect", "42", "--port", str(port)]) == 1
 
 
 def test_speak_gives_a_sound_file(port):
