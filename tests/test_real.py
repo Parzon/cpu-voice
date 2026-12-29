@@ -16,6 +16,12 @@ TEXT = """Good morning, Dr. Rao. The meeting with Priya moved to 10:30 a.m. on 5
 
 Bring 24 copies of the report — it costs $3.50 to print one. Then read the notes on Qwen3.5-4B again."""
 HEARD = "good morning doctor rao the meeting with priya moved to"
+EXPECTED = (
+    "yes,no,stop,more,next,quiet,cancel,not now,go on,repeat that,louder,softer,later,never mind,the first one,"
+    "the second one,the third one,the last one,okay,sure,thank you,help,pause,play,go back,tell me more,be quiet"
+).split(",")
+"""27 phrases, as many as the voice orchestrator sends."""
+MOST_BYTES = 100_000_000
 NO_SERVER = ["--port", "1"]
 
 
@@ -47,7 +53,7 @@ def test_what_is_said_is_what_is_heard(tmp_path, voice):
 
 
 def test_a_word_in_a_long_silence_takes_little_memory(tmp_path):
-    """The server was killed for this once: 680 MB for one request that expected nine phrases, now 30."""
+    """The server was killed for this: every request kept the chances of all 8,000 pieces for every phrase."""
     import tracemalloc
 
     import numpy as np
@@ -58,10 +64,10 @@ def test_a_word_in_a_long_silence_takes_little_memory(tmp_path):
     noise = np.random.default_rng(1).normal(0, 0.05, 28 * 16_000).astype(np.float32)
     ears = ListeningModels(model_folder(os.environ), 8).for_one_recording()
     tracemalloc.start()
-    ears.which(noise, ["yes", "no", "stop", "more", "next", "not now", "the third one", "on", "off"])
+    ears.which(noise, EXPECTED)
     _, highest = tracemalloc.get_traced_memory()
     tracemalloc.stop()
-    assert highest < 100_000_000
+    assert highest < MOST_BYTES
 
 
 def test_noise_and_silence_have_no_words(tmp_path):
