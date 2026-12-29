@@ -1,0 +1,56 @@
+"""With the real models and ffmpeg. Runs only when asked: CPU_VOICE_REAL=1 uv run pytest tests/test_real.py"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+import pytest
+
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("CPU_VOICE_REAL"), reason="set CPU_VOICE_REAL=1 to use the models"
+)
+
+TEXT = """Good morning, Dr. Rao. The meeting with Priya moved to 10:30 a.m. on 5 January.
+
+Bring 24 copies of the report — it costs $3.50 to print one. Then read the notes on Qwen3.5-4B again."""
+HEARD = "good morning doctor rao the meeting with priya moved to"
+NO_SERVER = ["--port", "1"]
+
+
+def run(*arguments, given=b""):
+    return subprocess.run(
+        [sys.executable, "-m", "cpu_voice", *arguments, *NO_SERVER], input=given, capture_output=True
+    )
+
+
+def plain(text):
+    return re.sub(r"[^a-z0-9 ]", "", text.lower().replace("dr.", "doctor"))
+
+
+@pytest.mark.parametrize("voice", ["af_heart", "bm_george"])
+def test_what_is_said_is_what_is_heard(tmp_path, voice):
+    wav, note, times = tmp_path / "a.wav", tmp_path / "a.m4a", tmp_path / "a.json"
+    done = run("speak", "--out", str(wav), "--timings", str(times), "--voice", voice, given=TEXT.encode())
+    assert (done.returncode, done.stderr) == (0, b"")
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(wav), str(note)], check=True)
+    done = run("transcribe", str(note))
+    assert (done.returncode, done.stderr) == (0, b"")
+    heard, said = json.loads(done.stdout), json.loads(times.read_text())
+    assert plain(heard["text"]).startswith(HEARD)
+    assert [word["word"] for word in said["words"]] == TEXT.split()
+    assert heard["seconds"] == pytest.approx(said["seconds"], abs=0.2)
+    ours = next(word["start"] for word in said["words"] if word["word"] == "meeting")
+    theirs = next(word["start"] for word in heard["words"] if word["word"] == "meeting")
+    assert ours == pytest.approx(theirs, abs=0.25)
+
+
+def test_noise_and_silence_have_no_words(tmp_path):
+    for name, source in (
+        ("silence", "anullsrc=duration=40"),
+        ("noise", "anoisesrc=duration=40:amplitude=0.05"),
+    ):
+        path = tmp_path / f"{name}.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, str(path)], check=True)
+        assert json.loads(run("transcribe", str(path)).stdout)["words"] == []

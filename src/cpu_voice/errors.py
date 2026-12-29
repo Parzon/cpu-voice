@@ -7,3 +7,7 @@ class VoiceError(Exception):
 
 class NotAudioError(VoiceError):
     """The file given is not something with sound in it."""
+
+
+class TooLongError(VoiceError):
+    """More than the server takes in one request. The command line does it without the server."""

@@ -3,6 +3,7 @@
     cpu-voice transcribe FILE     what is said in a sound or video file, as JSON with the time of every word
     cpu-voice speak --out FILE.wav [--voice NAME] [--timings FILE.json]
                                   says the text on standard input; the timings hold every word of it
+    cpu-voice serve [--port 9961] keeps the models in memory; the two commands above then use them
     cpu-voice fetch               download the models, once (1.1 GB)
 
 Exit codes: 0 done, 1 it cannot be done (one sentence on standard error says why), 2 the file is not sound, 64 the
@@ -11,6 +12,7 @@ command line is wrong.
 
 import argparse
 import json
+import logging
 import os
 import signal
 import sys
@@ -19,11 +21,13 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import NoReturn
 
-from cpu_voice import __version__
+from cpu_voice import __version__, remote
 from cpu_voice.errors import NotAudioError, VoiceError
-from cpu_voice.models import LISTENING, SPEAKING, VOICES, fetch, model_folder, open_from_web, require
+from cpu_voice.files import write_whole
+from cpu_voice.models import LISTENING, SPEAKING, VOICES, fetch, model_folder, open_from_web
 
 THREADS = 8
+PORT = 9961
 
 
 class _Parser(argparse.ArgumentParser):
@@ -46,51 +50,81 @@ def _parser() -> argparse.ArgumentParser:
         "--voice", choices=VOICES, default=VOICES[0], help="default %(default)s; b... is British"
     )
     speak.add_argument("--timings", type=Path, metavar="FILE.json", help="write when each word is said")
+    commands.add_parser("serve", help="keep the models in memory and answer on 127.0.0.1")
     commands.add_parser("fetch", help="download the models, once")
+    for command in commands.choices.values():
+        if command.prog.split()[-1] != "fetch":
+            command.add_argument("--port", type=int, default=PORT, help="of the server, default %(default)s")
     return parser
 
 
-def _transcribe(file: Path, models: Path) -> int:
-    # The engines take half a second to import, so only the command that needs them pays for them.
-    from cpu_voice.decode import decode
-    from cpu_voice.ears import ModelEars
-    from cpu_voice.listen import transcribe
+# The engines take half a second to import, so each command that needs them does it itself, and only when no server
+# answers.
 
+
+def _transcribe(file: Path, port: int, models: Path) -> int:
     if not file.is_file():
         raise VoiceError(f"there is no file {file}")
-    require(models, LISTENING)
-    complaints: list[str] = []
-    transcript = transcribe(decode(file, complaints), ModelEars(models, _threads()))
+    answer = remote.transcribe(port, file)
+    if answer is None:
+        from cpu_voice.engines import Engines
+
+        complaints: list[str] = []
+        answer = asdict(Engines(models, _threads()).transcribe(file, complaints))
+    else:
+        complaints = answer.pop("warnings", [])
     if complaints:
         print(
             f"{file.name} is damaged or cut off; this is what could be read ({complaints[0]})",
             file=sys.stderr,
         )
-    print(json.dumps(asdict(transcript), ensure_ascii=False))
+    print(json.dumps(answer, ensure_ascii=False))
     return 0
 
 
-def _speak(text: str, out: Path, voice: str, timings: Path | None, models: Path) -> int:
-    from cpu_voice.mouth import ModelMouth
-    from cpu_voice.phonemes import Pronouncer
-    from cpu_voice.sound import WavFile, write_whole
-    from cpu_voice.speak import RATE, speak
-    from cpu_voice.spelling import Speller
+def _speak(text: str, out: Path, voice: str, timings: Path | None, port: int, models: Path) -> int:
+    if not out.parent.is_dir():
+        raise VoiceError(f"there is no folder {out.parent}")
+    answer = remote.speak(port, text, voice)
+    if answer:
+        spoken, wav = answer
+        if timings:
+            _write_timings(timings, spoken)
+        write_whole(out, wav)
+    else:
+        from cpu_voice.engines import Engines
+        from cpu_voice.sound import WavFile
+        from cpu_voice.speak import RATE
 
-    require(models, SPEAKING)
-    british = voice.startswith("b")
-    pronouncer = Pronouncer(Speller(models / ("spelling-gb" if british else "spelling-us")), british=british)
-    with WavFile(out, RATE) as file:
-        spoken = speak(text, pronouncer.pronounce, ModelMouth(models, voice, _threads()), file.write)
-        if timings:  # before the sound appears: whoever sees the sound can count on its timings
-            content = {"seconds": spoken.seconds, "words": [asdict(word) for word in spoken.words]}
-            write_whole(timings, json.dumps(content, ensure_ascii=False))
-    if spoken.unreadable:
-        some = " ".join(spoken.unreadable[:5])
-        print(
-            f"{len(spoken.unreadable)} words were left out, no English voice can read them: {some}",
-            file=sys.stderr,
-        )
+        with WavFile(out, RATE) as file:
+            spoken = asdict(Engines(models, _threads()).speak(text, voice, file.write))
+            if timings:
+                _write_timings(timings, spoken)
+    if unreadable := spoken["unreadable"]:
+        some = " ".join(unreadable[:5])
+        print(f"left out {len(unreadable)} words that no English voice can read: {some}", file=sys.stderr)
+    return 0
+
+
+def _write_timings(path: Path, spoken: dict[str, object]) -> None:
+    """Called before the sound gets its name: whoever sees the sound can count on its timings."""
+    content = {"seconds": spoken["seconds"], "words": spoken["words"]}
+    write_whole(path, json.dumps(content, ensure_ascii=False).encode())
+
+
+def _serve(port: int, models: Path) -> int:
+    from cpu_voice.engines import Engines
+    from cpu_voice.server import VoiceServer
+
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    engines = Engines(models, _threads())
+    engines.warm_up()
+    with VoiceServer(port, engines) as server:  # it answers only now, so whoever finds it finds it warm
+        logging.info("ready on 127.0.0.1:%d", server.server_address[1])
+        try:
+            server.serve_forever()
+        except SystemExit:
+            logging.info("stopped")
     return 0
 
 
@@ -98,16 +132,23 @@ def _threads() -> int:
     return min(THREADS, os.cpu_count() or 1)
 
 
+def _standard_input() -> str:
+    try:
+        return sys.stdin.buffer.read().decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise VoiceError(f"the text on standard input is not UTF-8 ({error.reason})") from error
+
+
 def _run(arguments: argparse.Namespace) -> int:
     models = model_folder(os.environ)
-    if arguments.command == "transcribe":
-        return _transcribe(arguments.file, models)
-    if arguments.command == "speak":
-        try:
-            text = sys.stdin.buffer.read().decode("utf-8")
-        except UnicodeDecodeError as error:
-            raise VoiceError(f"the text on standard input is not UTF-8 ({error.reason})") from error
-        return _speak(text, arguments.out, arguments.voice, arguments.timings, models)
+    match arguments.command:
+        case "transcribe":
+            return _transcribe(arguments.file, arguments.port, models)
+        case "speak":
+            text = _standard_input()
+            return _speak(text, arguments.out, arguments.voice, arguments.timings, arguments.port, models)
+        case "serve":
+            return _serve(arguments.port, models)
     count = fetch(models, (*LISTENING, *SPEAKING), lambda line: print(line, file=sys.stderr), open_from_web)
     print(f"{count} files fetched, all models are in {models}")
     return 0

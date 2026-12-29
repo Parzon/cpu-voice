@@ -2,6 +2,7 @@
 
 import os
 import wave
+from io import BytesIO
 from pathlib import Path
 from types import TracebackType
 from typing import TYPE_CHECKING, Self
@@ -91,17 +92,23 @@ def at_loudness(sound: "Sound", rate: int, target: float) -> "Sound":
     return sound * np.float32(gain)
 
 
-def write_whole(path: Path, text: str) -> None:
-    """Write a text file that is either whole or not there."""
-    part = path.with_name(f".{path.name}.{os.getpid()}.part")
-    try:
-        with part.open("w", encoding="utf-8") as file:
-            file.write(text)
-            file.flush()
-            os.fsync(file.fileno())
-        part.replace(path)
-    finally:
-        part.unlink(missing_ok=True)
+def as_wav(sound: "Sound", rate: int) -> bytes:
+    """A whole WAV file in memory."""
+    content = BytesIO()
+    with wave.open(content, "wb") as file:
+        _describe(file, rate)
+        file.writeframes(_as_16_bit(sound))
+    return content.getvalue()
+
+
+def _describe(file: wave.Wave_write, rate: int) -> None:
+    file.setnchannels(1)
+    file.setsampwidth(2)
+    file.setframerate(rate)
+
+
+def _as_16_bit(sound: "Sound") -> bytes:
+    return (np.clip(sound, -1, 1) * 32767).round().astype("<i2").tobytes()
 
 
 class WavFile:
@@ -112,12 +119,10 @@ class WavFile:
         self._part = path.with_name(f".{path.name}.{os.getpid()}.part")
         self._file = self._part.open("wb")
         self._wave = wave.open(self._file, "wb")  # noqa: SIM115 - this class is the context manager
-        self._wave.setnchannels(1)
-        self._wave.setsampwidth(2)
-        self._wave.setframerate(rate)
+        _describe(self._wave, rate)
 
     def write(self, sound: "Sound") -> None:
-        self._wave.writeframes((np.clip(sound, -1, 1) * 32767).round().astype("<i2").tobytes())
+        self._wave.writeframes(_as_16_bit(sound))
 
     def __enter__(self) -> Self:
         return self

@@ -1,0 +1,16 @@
+# The warm server as a systemd user service. Copy to ~/.config/systemd/user/, then:
+#   systemctl --user daemon-reload && systemctl --user enable --now cpu-voice
+[Unit]
+Description=cpu-voice: speech to text and text to speech, on 127.0.0.1:9961
+
+[Service]
+ExecStart=%h/.local/bin/cpu-voice serve
+Environment=CUDA_VISIBLE_DEVICES=
+Restart=on-failure
+RestartSec=5
+MemoryMax=5G
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

@@ -16,14 +16,14 @@ LOOK_BACK = 64
 """Silero wants the last samples of the frame before in front of every frame."""
 
 
-class ModelEars:
-    """Both models, loaded once. One recording per object: Silero remembers what it heard."""
+class ListeningModels:
+    """Both models, loaded once and safe to share between threads."""
 
     def __init__(self, folder: Path, threads: int) -> None:
         options = onnxruntime.SessionOptions()
         options.intra_op_num_threads = threads
         cpu = ["CPUExecutionProvider"]
-        self._parakeet = onnx_asr.load_model(
+        self.parakeet = onnx_asr.load_model(
             "nemo-conformer-tdt",
             folder / "parakeet",
             quantization="int8",
@@ -32,9 +32,20 @@ class ModelEars:
         ).with_timestamps()
         small = onnxruntime.SessionOptions()
         small.intra_op_num_threads = 1  # a frame is so little work that sharing it costs more than it saves
-        self._silero = onnxruntime.InferenceSession(
+        self.silero = onnxruntime.InferenceSession(
             folder / "silero" / "silero_vad_16k_op15.onnx", small, providers=cpu
         )
+
+    def for_one_recording(self) -> "ModelEars":
+        """Fresh ears: Silero remembers what it heard."""
+        return ModelEars(self)
+
+
+class ModelEars:
+    """The ears for one recording."""
+
+    def __init__(self, models: ListeningModels) -> None:
+        self._parakeet, self._silero = models.parakeet, models.silero
         self._memory = np.zeros((2, 1, 128), np.float32)
         self._last = np.zeros(LOOK_BACK, np.float32)
 

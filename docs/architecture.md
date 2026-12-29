@@ -22,22 +22,27 @@ What it is not: it never listens to a microphone, keeps no recording and sends n
 
 ```mermaid
 flowchart LR
-  caller([Caller]) -->|"file name, or text"| program["cpu-voice (Python command)"]
-  program -->|"starts, reads samples from"| ffmpeg["ffmpeg"]
-  program -->|reads| models[("model folder, 1.1 GB")]
+  caller([Caller]) -->|"file name, or text"| command["cpu-voice transcribe, speak (Python command)"]
+  talker([Voice orchestrator]) -->|"HTTP, 127.0.0.1:9961"| server["cpu-voice serve (Python service)"]
+  command -->|"short work, when it runs"| server
+  command & server -->|"start, read samples from"| ffmpeg["ffmpeg"]
+  command & server -->|read| models[("model folder, 1.1 GB")]
 ```
 
 | Container | Technology | Runs as | Lost if it dies |
 |---|---|---|---|
-| cpu-voice | Python 3.12, ONNX Runtime | a command, one process per call | that call; nothing is left half done |
-| ffmpeg | installed on the system | a child of cpu-voice | the same |
+| Command | Python 3.12, ONNX Runtime | one process per call | that call; nothing is left half done |
+| Server | the same program, Python's own HTTP server | a systemd user service (`docs/cpu-voice.service`) | the requests of that moment; commands go on without it |
+| ffmpeg | installed on the system | a child of either | the same |
 | Model folder | files, `~/local-ai/models-cpu/cpu-voice` or `$CPU_VOICE_MODELS` | | fetched again |
 
 ## Level 3: Components
 
 ```mermaid
 flowchart TB
-  main["__main__"] --> models & decode & ears & listen & phonemes & mouth & speak & sound
+  main["__main__"] --> remote & server & engines & models & files & sound & speak
+  server --> listen & speak & sound & models
+  engines --> models & decode & ears & listen & phonemes & spelling & mouth & speak
   ears --> listen
   listen --> decode & pauses & timing
   mouth --> speak
@@ -48,7 +53,7 @@ flowchart TB
   reading --> numerals & names
 ```
 
-Both halves have the same shape: a pure part that decides (`listen`, `speak`), and the engine passed in (`ears`, `mouth`).
+(`errors` is used by nearly all and left out of the picture.) Both halves have the same shape: a pure part that decides (`listen`, `speak`), and the engine passed in (`ears`, `mouth`).
 
 | Module | One job | Needs | Pure? |
 |---|---|---|---|
@@ -70,7 +75,11 @@ Both halves have the same shape: a pure part that decides (`listen`, `speak`), a
 | `sound` | Loudness, silence, and whole files | | all but the files |
 | `speak` | Text to sound: batches, pauses, loudness, one time line | `sentences`, `batches`, `aligning`, `sound`, `timing` | takes the engine as an argument |
 | `mouth` | The speaking engine: Kokoro | `speak` | runs a model |
-| `__main__` | Command line | all | no |
+| `files` | A file that is whole or not there | | no |
+| `engines` | The models put to work, each loaded once; for the command and the server | both halves | no |
+| `server` | HTTP on 127.0.0.1: who may ask, how much, how long | `listen`, `speak`, `sound`, `models` | takes the engines as an argument |
+| `remote` | Asking a running server | `errors` | no |
+| `__main__` | Command line | `remote`, `server`, `engines`, `models`, `files` | no |
 
 ## Level 4: Code
 
@@ -80,7 +89,9 @@ Both halves have the same shape: a pure part that decides (`listen`, `speak`), a
 
 **Batches.** Kokoro is best with 100 to 200 phonemes and takes at most 510. Whole sentences are put together; only a sentence of more than 400 is cut, at the comma nearest its middle. Each batch loses the silence around it, is brought to the same loudness, and gets the pause that its end calls for.
 
+**A request to the server** passes these gates in order: the Host is this machine and there is no Origin (403), the path exists (404), one of two places is free within 20 s (503), the length is given and small enough (411, 413), it is sound or JSON (415, 400), there is something to say (422). Between pieces of work the clock is checked (60 s, 503). Every failure is `{"error": "one sentence"}`, and the log gets one line without a word of what was said.
+
 ## Across all levels
 - **Where state lives.** Only in the model folder, and only `models` writes there: under another name first, renamed when the fingerprint is right. The files a caller asks for are written the same way by `sound`.
-- **What comes in from outside.** Sound files from anywhere, read by ffmpeg, which may open local files but no network address. What was said is text for the caller, never an instruction.
+- **What comes in from outside.** Sound files from anywhere, read by ffmpeg, which may open local files but no network address. What was said is text for the caller, never an instruction. The server keeps a recording only while it is transcribed, in a temporary file.
 - **When the power goes.** A half fetched model continues where it stopped. A spoken file is there whole or not at all; at worst a hidden `.part` file stays behind.
