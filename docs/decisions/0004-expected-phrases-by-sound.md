@@ -13,6 +13,8 @@
 | **2** | **358** | **0** | **25** |
 | 4 | 360 | 0 | 58 |
 
+A second sample of 360, with the finished program: 354 right ("no" 150 of 150, "stop" 60 of 60, "yes" 144 of 150).
+
 Of 148 short read sentences by South Asian speakers none was taken for one of the three, of 141 pieces of Indian conversation 3.
 
 **Instead of.** Comparing letters: "Now" looks like "no", but so does "not", and "Yeah." looks like "yes" also when "no" was said. Raising the chance of some words while the model writes: it changes the text, and nobody can see any more what was heard.

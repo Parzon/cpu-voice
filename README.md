@@ -29,7 +29,7 @@ $ curl -s -d '{"text": "Your next meeting is at half past ten.", "voice": "af_he
 $ curl -s http://127.0.0.1:9961/health
 ```
 
-**When an answer is likely**, say so: `/transcribe?expect=yes,no,stop,not+now`, or `transcribe --expect yes,no,stop`. The text stays what was heard, and `"expected"` names the phrase whose sound fits, or null. Name every phrase that means something at that moment, also those that must not be confused with a yes: they compete. "yes", "no" and "stop" said by 360 real people were right in 344 cases as text and in 358 with this, and none was taken for another of the three. But of 420 other single words ("down", "on", "go", ...), 25 were taken for one of them, so a yes that costs something still needs a second look.
+**When an answer is likely**, say so: `/transcribe?expect=yes,no,stop,not+now`, or `transcribe --expect yes,no,stop`. The text stays what was heard, and `"expected"` names the phrase whose sound fits, or null. Name every phrase that means something at that moment, also those that must not be confused with a yes: they compete. "yes", "no" and "stop" in 360 recordings of real people were right in 344 cases as text and in 358 with this; in a second sample, with the finished program, in 354. None was taken for another of the three. But of 420 other single words ("down", "on", "go", ...), 25 were taken for one of them, so a yes that costs something still needs a second look.
 
 `/speak` answers with a WAV file and `X-Seconds`; with `"timings": true` in the request, with JSON that holds the word times and the WAV file in base64. An error is a status and `{"error": "one sentence"}`. It takes at most 5 minutes of sound or 3,000 characters at a time; the commands do longer work themselves. [docs/cpu-voice.service](docs/cpu-voice.service) runs it from the start of the machine.
 
@@ -57,6 +57,8 @@ On 29 December 2026, on a processor with 24 threads of which this uses 8, while 
 | Transcribe one hour | 67 s, 1.9 GB of memory at most |
 | Speak 717 words, five minutes of news with prices, dates, model names | 46 s for 296 s of sound, 1.0 GB |
 | Transcribe that sound again and compare | 4.6% word errors, nearly all of them only spelling ("e.g." heard as "for example"). By hand: 3 of 717 words were heard as another word, and 4 names spelled otherwise |
+| 780 recordings of one word by real people, with `--expect yes,no,stop` (`bench/real_people.py`) | "no" 150 of 150, "stop" 60 of 60, "yes" 144 of 150; the least sure are "up" 32 and "off" 33 of 60 |
+| 400 people from India and South Asia, one read sentence each | 3.9% word errors, counting "ten" and "10" as the same; 8.0% in the stricter count of `bench/real_people.py`, on other speakers |
 | Word times of `speak`, against a forced aligner (wav2vec2) on the same 717 words | half within 0.02 s, 90% within 0.05 s, 99% within 0.09 s, after taking off a constant 0.014 s |
 | Word starts of `transcribe`, against the times of `speak` | half within 0.05 s, 90% within 0.12 s |
 | Command without a server, 3.5 s voice note / 12-word reply | 1.8 s / 1.8 s |
@@ -65,7 +67,7 @@ On 29 December 2026, on a processor with 24 threads of which this uses 8, while 
 
 ## Is it right for your voice?
 
-Nobody has tested it with Indian English. One voice note answers that. Read this aloud into the phone, the way you normally talk, and send the file to the server:
+Recordings of 400 people from India and its neighbours went well (see above), but nobody has tested your voice, your phone and your rooms. One voice note answers that. Read this aloud into the phone, the way you normally talk, and send the file to the server:
 
 > On Tuesday I spoke to Priya about the budget. She wants three quotes before Friday, and the cheapest one so far is forty-two thousand rupees. Please remind me to call the plumber tomorrow morning, move the dentist to the ninth of January, and add milk, onions and coriander to the shopping list. The new model runs on the server in the other room, and it answers in less than a second.
 
@@ -79,6 +81,7 @@ Python 3.12, ONNX Runtime, numpy. See [docs/architecture.md](docs/architecture.m
 
 - It speaks English only, and leaves out words in other scripts with a warning. Transcripts are written in English letters whatever is spoken.
 - A comma or full stop in a transcript is the model's guess. It does not say who is speaking.
+- A single word spoken alone is not always clear, most of all with the British voices: of 20 such words at three noise levels, 98% were heard right from `am_michael`, 93% from `af_heart`, 77% from `bf_emma` and 55% from `bm_george`. In a sentence they are fine. So a computer voice that says one word is a poor test of the listening half.
 - Unknown names are pronounced by a small model that gets about one word in six wrong.
 - A date like 3/4/2026 is read as the third of April.
 - Tried on Linux only. It needs ffmpeg.
