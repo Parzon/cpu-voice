@@ -63,7 +63,7 @@ On 29 December 2026, on a processor with 24 threads of which this uses 8, while 
 | Word starts of `transcribe`, against the times of `speak` | half within 0.05 s, 90% within 0.12 s |
 | Command without a server, 3.5 s voice note / 12-word reply | 1.8 s / 1.8 s |
 | Server, the same / the same | 0.17 to 0.21 s / 0.41 to 0.62 s, both at once 0.24 s / 0.45 to 0.61 s |
-| Memory of the server | 1.7 GB, 2.4 GB after requests of five minutes |
+| Memory of the server | 1.4 GB at the start, 3.5 GB at most in a soak under a cap of 5 GB: 12 rounds in 8 minutes, each with 123 recordings of up to 223 s that expected 27 phrases, three at once, and 15 texts spoken meanwhile. It grew in steps until round 6 and stayed level after that |
 
 ## Is it right for your voice?
 
