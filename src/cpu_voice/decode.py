@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, BinaryIO, Final
 
 import numpy as np
 
@@ -14,7 +14,7 @@ from cpu_voice.errors import NotAudioError, VoiceError
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
-RATE = 16_000
+RATE: Final = 16_000
 BLOCK_SECONDS = 4
 
 

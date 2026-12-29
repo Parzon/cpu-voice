@@ -24,7 +24,11 @@ class ModelEars:
         options.intra_op_num_threads = threads
         cpu = ["CPUExecutionProvider"]
         self._parakeet = onnx_asr.load_model(
-            "nemo-conformer-tdt", folder / "parakeet", quantization="int8", sess_options=options, providers=cpu
+            "nemo-conformer-tdt",
+            folder / "parakeet",
+            quantization="int8",
+            sess_options=options,
+            providers=cpu,
         ).with_timestamps()
         small = onnxruntime.SessionOptions()
         small.intra_op_num_threads = 1  # a frame is so little work that sharing it costs more than it saves
@@ -50,7 +54,10 @@ class ModelEars:
     def hear(self, sound: "NDArray[np.float32]") -> list[Token]:
         """What Parakeet writes down for one piece, token by token."""
         result = self._parakeet.recognize(sound, sample_rate=RATE)
+        assert (
+            result.tokens is not None and result.timestamps is not None and result.end_timestamps is not None
+        )
         return [
-            Token(text, start, end)
-            for text, start, end in zip(result.tokens, result.timestamps, result.end_timestamps, strict=True)
+            Token(*token)
+            for token in zip(result.tokens, result.timestamps, result.end_timestamps, strict=True)
         ]

@@ -31,7 +31,9 @@ class ModelFile:
 
 
 def _files(folder: str, source: str, *files: tuple[str, str]) -> tuple[ModelFile, ...]:
-    return tuple(ModelFile(f"{folder}/{Path(name).name}", f"{source}/{name}", digest) for name, digest in files)
+    return tuple(
+        ModelFile(f"{folder}/{Path(name).name}", f"{source}/{name}", digest) for name, digest in files
+    )
 
 
 LISTENING = (
@@ -108,7 +110,9 @@ def fetch(folder: Path, files: Sequence[ModelFile], say: Callable[[str], None], 
         _download(file.source, part, open_url)
         if _sha256(part) != file.sha256:
             part.unlink()
-            raise VoiceError(f"{file.path} arrived damaged or was changed at its source; run the command again")
+            raise VoiceError(
+                f"{file.path} arrived damaged or was changed at its source; run the command again"
+            )
         part.replace(place)
         fetched += 1
     return fetched
@@ -135,7 +139,9 @@ def open_from_web(address: str, start: int) -> tuple[BinaryIO, int]:
     try:
         answer = urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS)  # noqa: S310
     except urllib.error.HTTPError as error:
-        if error.code != 416:  # nothing left after `start`: the part is whole already, or too long; begin again
+        if (
+            error.code != 416
+        ):  # nothing left after `start`: the part is whole already, or too long; begin again
             raise
         return open_from_web(address, 0)
     return answer, start if answer.status == 206 else 0
