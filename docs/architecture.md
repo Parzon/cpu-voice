@@ -43,7 +43,7 @@ flowchart TB
   main["__main__"] --> remote & server & engines & models & files & sound & speak
   server --> listen & speak & sound & models
   engines --> models & decode & ears & listen & phonemes & spelling & mouth & speak
-  ears --> listen
+  ears --> listen & english
   listen --> decode & pauses & timing
   mouth --> speak
   phonemes --> sentences & spelling & batches & names
@@ -63,7 +63,8 @@ flowchart TB
 | `decode` | Any file as a stream of samples | `errors` | runs ffmpeg |
 | `pauses` | Where a long recording may be cut | | yes |
 | `listen` | Sound to words: cut, let the engine hear, one time line | `decode`, `pauses`, `timing` | takes the engine as an argument |
-| `ears` | The listening engine: Parakeet and Silero | `listen` | runs models |
+| `english` | Which pieces of words an English transcript may contain | | yes |
+| `ears` | The listening engine: Parakeet, kept to English, and Silero | `listen`, `english` | runs models |
 | `numerals` | Numbers as words | | yes |
 | `names` | The lists: abbreviations, units, names and how to say them | | data |
 | `reading` | What one written word sounds like: money, dates, addresses, model names | `numerals`, `names` | yes |

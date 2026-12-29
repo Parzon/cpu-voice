@@ -75,7 +75,7 @@ Python 3.12, ONNX Runtime, numpy. See [docs/architecture.md](docs/architecture.m
 
 ## Limits
 
-- It speaks English only, and leaves out words in other scripts with a warning. Transcribing knows 25 European languages; Hindi and Marathi are not among them.
+- It speaks English only, and leaves out words in other scripts with a warning. Transcripts are written in English letters whatever is spoken.
 - A comma or full stop in a transcript is the model's guess. It does not say who is speaking.
 - Unknown names are pronounced by a small model that gets about one word in six wrong.
 - A date like 3/4/2026 is read as the third of April.
