@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Protocol
 import numpy as np
 
 from cpu_voice.decode import RATE
-from cpu_voice.pauses import FRAME_SECONDS, best_cut, has_speech
+from cpu_voice.pauses import FRAME_SECONDS, best_cut, has_speech, where_spoken
 from cpu_voice.timing import TimedWord
 
 if TYPE_CHECKING:
@@ -52,7 +52,11 @@ def transcribe(blocks: "Iterable[NDArray[np.float32]]", ears: Ears) -> Transcrip
     samples = 0
     for sound, speech in _pieces(blocks, ears):
         if has_speech(speech):
-            words += _words(ears.hear(sound), samples / RATE, len(sound) / RATE)
+            for word in _words(ears.hear(sound), len(sound) / RATE):
+                start, end = where_spoken(speech, word.start, word.end)
+                words.append(
+                    TimedWord(word.word, round(samples / RATE + start, 3), round(samples / RATE + end, 3))
+                )
         samples += len(sound)
     return Transcript(" ".join(word.word for word in words), round(samples / RATE, 3), words)
 
@@ -80,17 +84,16 @@ def _pieces(
         yield sound, speech
 
 
-def _words(tokens: Sequence[Token], offset: float, seconds: float) -> list[TimedWord]:
-    """Join tokens into words and move them to their place in the whole recording."""
+def _words(tokens: Sequence[Token], seconds: float) -> list[TimedWord]:
+    """Join tokens into words. No word ends after the piece it is in."""
     words: list[TimedWord] = []
     parts: list[Token] = []
 
     def finish() -> None:
         text = "".join(part.text for part in parts).strip()
         if text:
-            start = offset + min(parts[0].start, seconds)
-            end = offset + min(max(parts[-1].end, parts[0].start), seconds)
-            words.append(TimedWord(text, round(start, 3), round(end, 3)))
+            start = min(parts[0].start, seconds)
+            words.append(TimedWord(text, start, min(max(parts[-1].end, start), seconds)))
         parts.clear()
 
     for token in tokens:

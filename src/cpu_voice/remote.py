@@ -18,7 +18,10 @@ def transcribe(port: int, file: Path) -> dict[str, Any] | None:
     """The server's transcript of a file, or None: no server, or the file is too long for it."""
     if file.stat().st_size > MOST_BYTES or not is_there(port):
         return None
-    return _ask(port, "/transcribe", file.read_bytes())
+    try:
+        return _ask(port, "/transcribe", file.read_bytes())
+    except NotAudioError as error:  # the server knows no name
+        raise NotAudioError(str(error).replace("this", file.name, 1)) from error
 
 
 def speak(port: int, text: str, voice: str) -> tuple[dict[str, Any], bytes] | None:
