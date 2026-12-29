@@ -1,0 +1,55 @@
+yes
+no
+yes please
+no thanks
+yes, do it
+no, leave it
+yeah
+nope
+okay
+sure
+not now
+never mind
+stop
+stop it
+stop the job
+more
+tell me more
+go on
+continue
+quiet
+be quiet
+louder
+softer
+next
+the next one
+previous
+go back
+the first one
+the second one
+the third one
+the last one
+cancel
+cancel that
+repeat that
+say that again
+what
+why
+who said that
+help
+thank you
+good morning
+good night
+play
+pause
+lights on
+lights off
+later
+tomorrow
+send it
+delete it
+correct
+wrong
+right
+two
+ten minutes

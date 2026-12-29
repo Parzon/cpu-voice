@@ -78,3 +78,25 @@ def test_no_sound_at_all_is_an_empty_transcript():
 def test_a_word_never_ends_after_the_recording():
     transcript = transcribe([words(1, 0.3, 0)], SecondsAsWords())
     assert transcript.words[0].end == transcript.seconds == 0.3
+
+
+class Says:
+    """Hears the same tokens in every piece."""
+
+    def __init__(self, *tokens):
+        self.tokens = [Token(text, place / 10, place / 10 + 0.1) for place, text in enumerate(tokens)]
+
+    def speech(self, sound):
+        return [0.9] * (len(sound) // 512)
+
+    def hear(self, sound):
+        return self.tokens
+
+
+def test_signs_the_model_makes_for_itself_are_never_written():
+    sound = np.zeros(2 * RATE, np.float32)
+    assert (
+        transcribe([sound], Says(" Id", "ea", "<unk>", " Paint", " the", " <|en|>", " shed", ".")).text
+        == "Idea Paint the shed."
+    )
+    assert transcribe([sound], Says("<unk>")).text == ""

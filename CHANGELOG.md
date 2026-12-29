@@ -3,6 +3,7 @@
 What changed for someone using this. Newest first.
 
 ## Unreleased
+- Transcripts hold English letters only: "stop" is no longer written as "Стоп", and "<unk>" never appears.
 - Transcribed words no longer begin or end in the silence beside them.
 - `transcribe`: text and word times from any sound or video file, of any length.
 - `speak`: a WAV file from a text, with the time of every written word.

@@ -1,12 +1,13 @@
 """The listening models: Parakeet writes down what is said, Silero says whether anybody speaks."""
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import onnx_asr
 import onnxruntime
 
+from cpu_voice.english import may_be_written
 from cpu_voice.listen import FRAME, RATE, Token
 
 if TYPE_CHECKING:
@@ -30,6 +31,7 @@ class ListeningModels:
             sess_options=options,
             providers=cpu,
         ).with_timestamps()
+        _keep_to_english(self.parakeet.asr)
         small = onnxruntime.SessionOptions()
         small.intra_op_num_threads = 1  # a frame is so little work that sharing it costs more than it saves
         self.silero = onnxruntime.InferenceSession(
@@ -39,6 +41,24 @@ class ListeningModels:
     def for_one_recording(self) -> "ModelEars":
         """Fresh ears: Silero remembers what it heard."""
         return ModelEars(self)
+
+
+def _keep_to_english(asr: Any) -> None:
+    """Take the pieces that English does not have out of the choice, at every step of the decoder.
+
+    onnx-asr has no setting for this, so its own step is wrapped; its version is pinned for that reason.
+    """
+    pieces: dict[int, str] = asr._vocab
+    refused = np.array(
+        [number != asr._blank_idx and not may_be_written(pieces[number]) for number in range(len(pieces))]
+    )
+    step = asr._decode
+
+    def step_in_english(*arguments: Any) -> tuple[Any, int, Any]:
+        scores, frames, state = step(*arguments)
+        return np.where(refused, -np.inf, scores), frames, state
+
+    asr._decode = step_in_english
 
 
 class ModelEars:

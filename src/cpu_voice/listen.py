@@ -1,5 +1,6 @@
 """Speech to text: cut the sound at pauses, let the engine hear each piece, put the words on one time line."""
 
+import re
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
 FRAME = int(RATE * FRAME_SECONDS)
 LONGEST_SECONDS = 30.0
 SHORTEST_SECONDS = 10.0
+OWN_SIGN = re.compile(r"\s*<[^<>]+>\s*")
 
 
 @dataclass(frozen=True)
@@ -85,7 +87,10 @@ def _pieces(
 
 
 def _words(tokens: Sequence[Token], seconds: float) -> list[TimedWord]:
-    """Join tokens into words. No word ends after the piece it is in."""
+    """Join tokens into words. No word ends after the piece it is in.
+
+    A sign of the model for itself, such as "<unk>", is not written: it was not said.
+    """
     words: list[TimedWord] = []
     parts: list[Token] = []
 
@@ -97,6 +102,9 @@ def _words(tokens: Sequence[Token], seconds: float) -> list[TimedWord]:
         parts.clear()
 
     for token in tokens:
+        if OWN_SIGN.fullmatch(token.text):
+            finish()
+            continue
         if token.text.startswith(" "):
             finish()
         parts.append(token)
