@@ -1,6 +1,8 @@
 """Command line entry point.
 
     cpu-voice transcribe FILE     what is said in a sound or video file, as JSON with the time of every word
+    cpu-voice speak --out FILE.wav [--voice NAME] [--timings FILE.json]
+                                  says the text on standard input; the timings hold every word of it
     cpu-voice fetch               download the models, once (1.1 GB)
 
 Exit codes: 0 done, 1 it cannot be done (one sentence on standard error says why), 2 the file is not sound, 64 the
@@ -19,7 +21,7 @@ from typing import NoReturn
 
 from cpu_voice import __version__
 from cpu_voice.errors import NotAudioError, VoiceError
-from cpu_voice.models import LISTENING, SPEAKING, fetch, model_folder, open_from_web, require
+from cpu_voice.models import LISTENING, SPEAKING, VOICES, fetch, model_folder, open_from_web, require
 
 THREADS = 8
 
@@ -38,6 +40,12 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     transcribe = commands.add_parser("transcribe", help="what is said in a file, as JSON on standard output")
     transcribe.add_argument("file", type=Path, help="anything ffmpeg reads: m4a, mp3, wav, mp4, ...")
+    speak = commands.add_parser("speak", help="say the text on standard input")
+    speak.add_argument("--out", type=Path, required=True, metavar="FILE.wav")
+    speak.add_argument(
+        "--voice", choices=VOICES, default=VOICES[0], help="default %(default)s; b... is British"
+    )
+    speak.add_argument("--timings", type=Path, metavar="FILE.json", help="write when each word is said")
     commands.add_parser("fetch", help="download the models, once")
     return parser
 
@@ -62,6 +70,30 @@ def _transcribe(file: Path, models: Path) -> int:
     return 0
 
 
+def _speak(text: str, out: Path, voice: str, timings: Path | None, models: Path) -> int:
+    from cpu_voice.mouth import ModelMouth
+    from cpu_voice.phonemes import Pronouncer
+    from cpu_voice.sound import WavFile, write_whole
+    from cpu_voice.speak import RATE, speak
+    from cpu_voice.spelling import Speller
+
+    require(models, SPEAKING)
+    british = voice.startswith("b")
+    pronouncer = Pronouncer(Speller(models / ("spelling-gb" if british else "spelling-us")), british=british)
+    with WavFile(out, RATE) as file:
+        spoken = speak(text, pronouncer.pronounce, ModelMouth(models, voice, _threads()), file.write)
+        if timings:  # before the sound appears: whoever sees the sound can count on its timings
+            content = {"seconds": spoken.seconds, "words": [asdict(word) for word in spoken.words]}
+            write_whole(timings, json.dumps(content, ensure_ascii=False))
+    if spoken.unreadable:
+        some = " ".join(spoken.unreadable[:5])
+        print(
+            f"{len(spoken.unreadable)} words were left out, no English voice can read them: {some}",
+            file=sys.stderr,
+        )
+    return 0
+
+
 def _threads() -> int:
     return min(THREADS, os.cpu_count() or 1)
 
@@ -70,6 +102,12 @@ def _run(arguments: argparse.Namespace) -> int:
     models = model_folder(os.environ)
     if arguments.command == "transcribe":
         return _transcribe(arguments.file, models)
+    if arguments.command == "speak":
+        try:
+            text = sys.stdin.buffer.read().decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise VoiceError(f"the text on standard input is not UTF-8 ({error.reason})") from error
+        return _speak(text, arguments.out, arguments.voice, arguments.timings, models)
     count = fetch(models, (*LISTENING, *SPEAKING), lambda line: print(line, file=sys.stderr), open_from_web)
     print(f"{count} files fetched, all models are in {models}")
     return 0
