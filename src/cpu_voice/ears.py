@@ -117,24 +117,34 @@ class ModelEars:
         written = tuple(int(piece) for piece in result[0])
         numbers = {piece: number for number, piece in asr._vocab.items()}
         ways = [(phrase, pieces) for phrase in phrases for pieces in ways_to_write(phrase, numbers)]
+        texts = [written, *(pieces for _, pieces in ways)]
+        # The model answers with 8,000 chances for every moment and every beginning of a phrase. Only the columns of
+        # pieces that occur are kept: all of them together took gigabytes for a word in half a minute of silence.
+        occurring = sorted({asr._blank_idx, *(piece for pieces in texts for piece in pieces)})
+        column = {piece: place for place, piece in enumerate(occurring)}
 
-        def step(piece: int, state: Any) -> tuple[Any, Any]:
+        def step(place: int, state: Any) -> tuple[Any, Any]:
             scores, first, second = asr._decoder_joint.run(
                 ["outputs", "output_states_1", "output_states_2"],
                 {
                     "encoder_outputs": heard.transpose(0, 2, 1),
-                    "targets": [[piece]],
+                    "targets": [[occurring[place]]],
                     "target_length": [1],
                     "input_states_1": state[0],
                     "input_states_2": state[1],
                 },
             )
-            chances = scores.reshape(heard.shape[1], -1)[:, : asr._vocab_size].astype(np.float64)
-            chances -= chances.max(1, keepdims=True)
-            return chances - np.log(np.exp(chances).sum(1, keepdims=True)), (first, second)
+            chances = scores.reshape(heard.shape[1], -1)[:, : asr._vocab_size]
+            highest = chances.max(1, keepdims=True)
+            total = highest + np.log(np.exp(chances - highest).sum(1, keepdims=True))
+            return (chances[:, occurring] - total).astype(np.float64), (first, second)
 
-        texts = [written, *(pieces for _, pieces in ways)]
-        likely = log_probabilities(texts, step, asr._create_state(), asr._blank_idx)
+        likely = log_probabilities(
+            [tuple(column[piece] for piece in pieces) for pieces in texts],
+            step,
+            asr._create_state(),
+            column[asr._blank_idx],
+        )
         best: dict[str, float] = {}
         for (phrase, _), chance in zip(ways, likely[1:], strict=True):
             best[phrase] = max(chance, best.get(phrase, chance))
