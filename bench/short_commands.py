@@ -1,6 +1,6 @@
 """How often a command of one to three words is heard right.
 
-    uv run python bench/short_commands.py [--only yes,no,stop]
+    uv run python bench/short_commands.py [--only yes,no,stop] [--expect yes,no,stop]
 
 Speaks every line of commands.txt with all voices, puts silence and pink noise around it, sends it through AAC as a
 phone does, transcribes it with the installed models and counts. The noise is the same in every run. Takes about
@@ -20,6 +20,7 @@ import numpy as np
 
 from cpu_voice.engines import Engines
 from cpu_voice.models import VOICES, model_folder
+from cpu_voice.phrases import plain, to_phrases
 from cpu_voice.speak import RATE
 
 NOISES = {"quiet": 0.0, "room": 0.012, "kitchen": 0.04}
@@ -43,12 +44,12 @@ def pink_noise(length: int, seed: int) -> np.ndarray:
     return noise / np.sqrt(np.mean(noise**2))
 
 
-def plain(text: str) -> str:
-    """The words alone, so that "Yes, do it." and "yes do it" are the same."""
-    words = " ".join(re.sub(r"[^\w' ]", " ", text.lower()).split())
+def same(heard: str, command: str) -> bool:
+    """Whether the words are the same, whatever the capitals, marks and digits."""
+    words = plain(heard)
     for written, said in SAME.items():
         words = re.sub(rf"\b{written}\b", said, words)
-    return words
+    return words == plain(command)
 
 
 def write_note(path: Path, sound: np.ndarray) -> None:
@@ -78,7 +79,9 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--only", help="these commands, separated by commas, instead of all")
+    parser.add_argument("--expect", default="", help="likely phrases, as for the program")
     arguments = parser.parse_args()
+    expect = to_phrases(arguments.expect)
     commands = Path(__file__).with_name("commands.txt").read_text("utf-8").splitlines()
     if arguments.only:
         commands = arguments.only.split(",")
@@ -94,8 +97,9 @@ def main() -> None:
                     for silence in SILENCES:
                         sound = np.pad(np.concatenate(pieces), int(silence * RATE))
                         write_note(note, sound + level * pink_noise(len(sound), seed=len(sound)))
-                        heard = engines.transcribe(note, []).text
-                        good = plain(heard) == plain(command)
+                        transcript = engines.transcribe(note, [], expect=expect)
+                        heard = transcript.expected or transcript.text
+                        good = same(heard, command)
                         for group in (
                             "all",
                             noise,

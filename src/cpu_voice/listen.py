@@ -2,13 +2,14 @@
 
 import re
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from dataclasses import asdict, dataclass
+from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
 
 from cpu_voice.decode import RATE
-from cpu_voice.pauses import FRAME_SECONDS, best_cut, has_speech, where_spoken
+from cpu_voice.pauses import FRAME_SECONDS, SPEECH, best_cut, has_speech, where_spoken
+from cpu_voice.phrases import plain
 from cpu_voice.timing import TimedWord
 
 if TYPE_CHECKING:
@@ -17,6 +18,8 @@ if TYPE_CHECKING:
 FRAME = int(RATE * FRAME_SECONDS)
 LONGEST_SECONDS = 30.0
 SHORTEST_SECONDS = 10.0
+SHORT_FRAMES = int(3 / FRAME_SECONDS)
+"""Speech of up to three seconds may be one of a few expected phrases."""
 OWN_SIGN = re.compile(r"\s*<[^<>]+>\s*")
 
 
@@ -38,6 +41,9 @@ class Ears(Protocol):
     def hear(self, sound: "NDArray[np.float32]") -> list[Token]:
         """The tokens in one piece of sound, times from the start of the piece."""
 
+    def which(self, sound: "NDArray[np.float32]", phrases: Sequence[str]) -> str | None:
+        """Which of these phrases the piece of sound is, if any."""
+
 
 @dataclass(frozen=True)
 class Transcript:
@@ -46,21 +52,34 @@ class Transcript:
     text: str
     seconds: float
     words: list[TimedWord]
+    expected: str | None = None
+    """Which of the likely phrases was said, when the caller named some."""
 
 
-def transcribe(blocks: "Iterable[NDArray[np.float32]]", ears: Ears) -> Transcript:
-    """Transcribe sound of any length. Never holds more than one piece, about half a minute, in memory."""
+def transcribe(blocks: "Iterable[NDArray[np.float32]]", ears: Ears, expect: Sequence[str] = ()) -> Transcript:
+    """Transcribe sound of any length. Never holds more than one piece, about half a minute, in memory.
+
+    `expect` are phrases in plain words that are likely now, such as "yes" and "no". They never change the text;
+    `expected` says which of them it was. Only short speech is compared with them by its sound.
+    """
     words: list[TimedWord] = []
-    samples = 0
+    samples, expected = 0, None
     for sound, speech in _pieces(blocks, ears):
         if has_speech(speech):
+            if expect and not samples and sum(chance >= SPEECH for chance in speech) <= SHORT_FRAMES:
+                expected = ears.which(sound, expect)
             for word in _words(ears.hear(sound), len(sound) / RATE):
                 start, end = where_spoken(speech, word.start, word.end)
                 words.append(
                     TimedWord(word.word, round(samples / RATE + start, 3), round(samples / RATE + end, 3))
                 )
         samples += len(sound)
-    return Transcript(" ".join(word.word for word in words), round(samples / RATE, 3), words)
+    text = " ".join(word.word for word in words)
+    if plain(text) in expect:
+        expected = plain(text)
+    elif samples > LONGEST_SECONDS * RATE:
+        expected = None
+    return Transcript(text, round(samples / RATE, 3), words, expected)
 
 
 def _pieces(
@@ -110,3 +129,11 @@ def _words(tokens: Sequence[Token], seconds: float) -> list[TimedWord]:
         parts.append(token)
     finish()
     return words
+
+
+def to_json(transcript: Transcript, expect: Sequence[str]) -> dict[str, Any]:
+    """The transcript as others get it. "expected" is there only for those who named phrases."""
+    content = asdict(transcript)
+    if not expect:
+        del content["expected"]
+    return content

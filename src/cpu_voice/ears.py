@@ -1,5 +1,6 @@
 """The listening models: Parakeet writes down what is said, Silero says whether anybody speaks."""
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -8,7 +9,9 @@ import onnx_asr
 import onnxruntime
 
 from cpu_voice.english import may_be_written
+from cpu_voice.expecting import choose, log_probabilities
 from cpu_voice.listen import FRAME, RATE, Token
+from cpu_voice.phrases import ways_to_write
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -23,6 +26,7 @@ class ListeningModels:
     def __init__(self, folder: Path, threads: int) -> None:
         options = onnxruntime.SessionOptions()
         options.intra_op_num_threads = threads
+        options.add_session_config_entry("session.intra_op.allow_spinning", "0")  # waiting threads sleep
         cpu = ["CPUExecutionProvider"]
         self.parakeet = onnx_asr.load_model(
             "nemo-conformer-tdt",
@@ -30,7 +34,7 @@ class ListeningModels:
             quantization="int8",
             sess_options=options,
             providers=cpu,
-        ).with_timestamps()
+        )
         _keep_to_english(self.parakeet.asr)
         small = onnxruntime.SessionOptions()
         small.intra_op_num_threads = 1  # a frame is so little work that sharing it costs more than it saves
@@ -65,7 +69,9 @@ class ModelEars:
     """The ears for one recording."""
 
     def __init__(self, models: ListeningModels) -> None:
-        self._parakeet, self._silero = models.parakeet, models.silero
+        self._asr: Any = models.parakeet.asr
+        self._silero = models.silero
+        self._heard: tuple[Any, Any, Any] | None = None
         self._memory = np.zeros((2, 1, 128), np.float32)
         self._last = np.zeros(LOOK_BACK, np.float32)
 
@@ -84,11 +90,52 @@ class ModelEars:
 
     def hear(self, sound: "NDArray[np.float32]") -> list[Token]:
         """What Parakeet writes down for one piece, token by token."""
-        result = self._parakeet.recognize(sound, sample_rate=RATE)
-        assert (
-            result.tokens is not None and result.timestamps is not None and result.end_timestamps is not None
-        )
+        _, result = self._listen_to(sound)
+        written = self._asr._decode_tokens(*result)
         return [
             Token(*token)
-            for token in zip(result.tokens, result.timestamps, result.end_timestamps, strict=True)
+            for token in zip(written.tokens, written.timestamps, written.end_timestamps, strict=True)
         ]
+
+    def _listen_to(self, sound: "NDArray[np.float32]") -> tuple[Any, Any]:
+        """The frames Parakeet makes of a sound, and the pieces, places and ends it reads from them.
+
+        Kept for the last sound: `which` and `hear` ask for the same one.
+        """
+        if self._heard is None or self._heard[0] is not sound:
+            asr = self._asr
+            frames, lengths = asr._encode(*asr._preprocessor(sound[None], np.array([len(sound)], np.int64)))
+            self._heard = sound, frames[:, : lengths[0]], next(iter(asr._decoding(frames, lengths)))
+        return self._heard[1:]
+
+    def which(self, sound: "NDArray[np.float32]", phrases: Sequence[str]) -> str | None:
+        """Which of the phrases was said, if the sound fits one nearly as well as what `hear` writes down."""
+        asr = self._asr
+        heard, result = self._listen_to(sound)
+        if not heard.shape[1]:
+            return None
+        written = tuple(int(piece) for piece in result[0])
+        numbers = {piece: number for number, piece in asr._vocab.items()}
+        ways = [(phrase, pieces) for phrase in phrases for pieces in ways_to_write(phrase, numbers)]
+
+        def step(piece: int, state: Any) -> tuple[Any, Any]:
+            scores, first, second = asr._decoder_joint.run(
+                ["outputs", "output_states_1", "output_states_2"],
+                {
+                    "encoder_outputs": heard.transpose(0, 2, 1),
+                    "targets": [[piece]],
+                    "target_length": [1],
+                    "input_states_1": state[0],
+                    "input_states_2": state[1],
+                },
+            )
+            chances = scores.reshape(heard.shape[1], -1)[:, : asr._vocab_size].astype(np.float64)
+            chances -= chances.max(1, keepdims=True)
+            return chances - np.log(np.exp(chances).sum(1, keepdims=True)), (first, second)
+
+        texts = [written, *(pieces for _, pieces in ways)]
+        likely = log_probabilities(texts, step, asr._create_state(), asr._blank_idx)
+        best: dict[str, float] = {}
+        for (phrase, _), chance in zip(ways, likely[1:], strict=True):
+            best[phrase] = max(chance, best.get(phrase, chance))
+        return choose(likely[0], best)

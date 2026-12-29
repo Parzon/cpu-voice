@@ -29,6 +29,8 @@ $ curl -s -d '{"text": "Your next meeting is at half past ten.", "voice": "af_he
 $ curl -s http://127.0.0.1:9961/health
 ```
 
+**When an answer is likely**, say so: `/transcribe?expect=yes,no,stop,not+now`, or `transcribe --expect yes,no,stop`. The text stays what was heard, and `"expected"` names the phrase whose sound fits, or null. Name every phrase that means something at that moment, also those that must not be confused with a yes: they compete. "yes", "no" and "stop" said by 360 real people were right in 344 cases as text and in 358 with this, and none was taken for another of the three. But of 420 other single words ("down", "on", "go", ...), 25 were taken for one of them, so a yes that costs something still needs a second look.
+
 `/speak` answers with a WAV file and `X-Seconds`; with `"timings": true` in the request, with JSON that holds the word times and the WAV file in base64. An error is a status and `{"error": "one sentence"}`. It takes at most 5 minutes of sound or 3,000 characters at a time; the commands do longer work themselves. [docs/cpu-voice.service](docs/cpu-voice.service) runs it from the start of the machine.
 
 ## Run it

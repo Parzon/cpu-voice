@@ -1,7 +1,7 @@
 """The models put to work: one object that transcribes files and speaks texts, for the command and the server."""
 
 import threading
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -69,6 +69,7 @@ class Engines:
         complaints: list[str],
         most_seconds: float | None = None,
         on_the_way: Callable[[], None] = lambda: None,
+        expect: Sequence[str] = (),
     ) -> Transcript:
         """Write down what is said in a file. `on_the_way` is called between pieces and may raise to stop the work.
 
@@ -79,7 +80,7 @@ class Engines:
             blocks = _at_most(blocks, most_seconds)
         with self._loading:
             models = self._listening
-        return transcribe(_watched(blocks, on_the_way), models.for_one_recording())
+        return transcribe(_watched(blocks, on_the_way), models.for_one_recording(), expect)
 
     def speak(self, text: str, voice: str, write: "Callable[[NDArray[np.float32]], None]") -> Spoken:
         """Say a text with one of VOICES. `write` gets the sound piece by piece and may raise to stop the work."""
