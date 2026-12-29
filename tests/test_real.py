@@ -8,6 +8,8 @@ import sys
 
 import pytest
 
+from cpu_voice.models import model_folder
+
 pytestmark = pytest.mark.skipif(
     not os.environ.get("CPU_VOICE_REAL"), reason="set CPU_VOICE_REAL=1 to use the models"
 )
@@ -35,7 +37,7 @@ def plain(text):
     return re.sub(r"[^a-z0-9 ]", "", text.lower().replace("dr.", "doctor"))
 
 
-@pytest.mark.parametrize("voice", ["af_heart", "bm_george"])
+@pytest.mark.parametrize("voice", ["zoey", "af_heart", "bm_george"])
 def test_what_is_said_is_what_is_heard(tmp_path, voice):
     wav, note, times = tmp_path / "a.wav", tmp_path / "a.m4a", tmp_path / "a.json"
     done = run("speak", "--out", str(wav), "--timings", str(times), "--voice", voice, given=TEXT.encode())
@@ -52,6 +54,22 @@ def test_what_is_said_is_what_is_heard(tmp_path, voice):
     assert ours == pytest.approx(theirs, abs=0.25)
 
 
+def test_without_phonon_the_fallback_speaks(tmp_path):
+    models = tmp_path / "models"
+    models.mkdir()
+    for part in model_folder(os.environ).iterdir():
+        if not part.name.startswith("phonon"):
+            (models / part.name).symlink_to(part)
+    out = tmp_path / "a.wav"
+    done = subprocess.run(
+        [sys.executable, "-m", "cpu_voice", "speak", "--out", str(out), *NO_SERVER],
+        input=b"Hello there.", capture_output=True, env={**os.environ, "CPU_VOICE_MODELS": str(models)},
+    )  # fmt: skip
+    assert done.returncode == 0
+    assert b"the voice zoey cannot be loaded, af_heart spoke instead" in done.stderr
+    assert out.stat().st_size > 20_000
+
+
 def test_a_word_in_a_long_silence_takes_little_memory(tmp_path):
     """The server was killed for this: every request kept the chances of all 8,000 pieces for every phrase."""
     import tracemalloc
@@ -59,7 +77,6 @@ def test_a_word_in_a_long_silence_takes_little_memory(tmp_path):
     import numpy as np
 
     from cpu_voice.ears import ListeningModels
-    from cpu_voice.models import model_folder
 
     noise = np.random.default_rng(1).normal(0, 0.05, 28 * 16_000).astype(np.float32)
     ears = ListeningModels(model_folder(os.environ), 8).for_one_recording()

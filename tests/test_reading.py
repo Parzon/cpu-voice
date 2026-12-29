@@ -16,10 +16,10 @@ from cpu_voice.reading import Around, read
         # measures
         ("4.25%", "four point two five percent"), ("5–10%", "five to ten percent"), ("43x", "forty-three times"), ("16GB", "sixteen gigabytes"),
         ("1GB", "one gigabyte"), ("60km/h", "sixty kilometres per hour"), ("25°C", "twenty-five degrees Celsius"), ("21st", "twenty-first"),
-        ("30B", "thirty billion"), ("5G", "five G"), ("-3", "minus three"), ("~5", "about five"), ("10-15", "ten to fifteen"),
+        ("30B", "thirty billion"), ("3dB", "three decibels"), ("5G", "five G"), ("-3", "minus three"), ("~5", "about five"), ("10-15", "ten to fifteen"),
         # names
-        ("Qwen3.5-4B", "Qwen three point five four B"), ("GPT-5.2", "GPT five point two"), ("RTX", "RTX"), ("H100", "H one hundred"),
-        ("cpu-voice", "CPU voice"), ("x86_64", "x eighty-six sixty-four"), ("v3.1", "version three point one"), ("FlightDeck", "Flight Deck"),
+        ("Qwen3.5-4B", "Qwen three point five, four B"), ("GPT-5.2", "GPT five point two"), ("RTX", "RTX"), ("H100", "H one hundred"),
+        ("cpu-voice", "CPU voice"), ("x86_64", "x eighty-six, sixty-four"), ("v3.1", "version three point one"), ("FlightDeck", "Flight Deck"),
         ("state-of-the-art", "state-of-the-art"), ("don’t", "don't"), ("GPUs", "GPUs"), ("U.S", "U.S."),
         # addresses
         ("https://github.com/Parzon/cpu-voice", "GitHub dot com slash Parzon slash CPU voice"), ("a@b.com", "a at b dot com"),

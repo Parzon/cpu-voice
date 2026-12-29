@@ -48,12 +48,13 @@ class Worker:
             complaints.append("partial file")
         return Transcript(content, 1.5, [TimedWord(content, 0.1, 0.4)], "no" if "no" in expect else None)
 
-    def speak(self, text, voice, write):
+    def speak(self, text, voice, write, *, timed):
         if not text.strip():
             raise VoiceError("there is nothing to say")
         for _ in text:
             write(np.full(100, 0.25 if voice == "af_heart" else 0.5, np.float32))
-        return Spoken(len(text) / 240, [TimedWord(word, 0.0, 0.1) for word in text.split()], [])
+        words = [TimedWord(word, 0.0, 0.1) for word in text.split()] if timed else []
+        return Spoken(len(text) / 240, words, [], voice)
 
 
 @pytest.fixture
@@ -63,7 +64,7 @@ def worker():
 
 @pytest.fixture
 def port(worker):
-    with server.VoiceServer(0, worker) as running:
+    with server.VoiceServer(0, worker, "af_heart") as running:
         thread = threading.Thread(target=running.serve_forever, args=(0.01,))
         thread.start()
         yield running.server_address[1]
@@ -82,7 +83,8 @@ def test_health_says_who_is_there(port):
     status, body, _ = ask(port, "GET", "/health")
     state = json.loads(body)
     assert (status, state["program"], state["working"]) == (200, "cpu-voice", 0)
-    assert "af_heart" in state["voices"]
+    assert "zoey" in state["voices"]
+    assert state["default_voice"] == "af_heart"
 
 
 def test_transcribe_gives_the_same_shape_as_the_command_and_keeps_no_sound(port, worker):
@@ -111,8 +113,21 @@ def test_likely_phrases_are_passed_on_and_answered(port, worker, tmp_path, capsy
 def test_speak_gives_a_sound_file(port):
     status, body, headers = ask(port, "POST", "/speak", json.dumps({"text": "Hi you", "voice": "bf_emma"}))
     assert (status, headers["Content-Type"], headers["X-Seconds"]) == (200, "audio/wav", "0.025")
+    assert headers["X-Voice"] == "bf_emma"
     with wave.open(io.BytesIO(body)) as sound:
         assert (sound.getnframes(), sound.getframerate()) == (600, 24_000)
+
+
+def test_who_names_no_voice_gets_the_one_of_the_server(port):
+    assert ask(port, "POST", "/speak", b'{"text": "a"}')[2]["X-Voice"] == "af_heart"
+
+
+def test_times_are_worked_out_only_for_those_who_want_them(port):
+    with_times = json.loads(ask(port, "POST", "/speak", b'{"text": "a b", "timings": true}')[1])
+    without = json.loads(ask(port, "POST", "/speak", b'{"text": "a b", "timings": false}')[1])
+    assert [word["word"] for word in with_times["words"]] == ["a", "b"]
+    assert without["words"] == []
+    assert without["wav"] == with_times["wav"]
 
 
 @pytest.mark.parametrize(
@@ -210,18 +225,18 @@ def test_the_command_does_what_is_too_long_for_the_server_by_itself(port, tmp_pa
     long = tmp_path / "long.m4a"
     long.write_bytes(b"an hour")
     assert remote.transcribe(port, long) is None
-    assert remote.speak(port, "a" * 3001, "af_heart") is None
+    assert remote.speak(port, "a" * 3001, "af_heart", timed=False) is None
 
 
 def test_nobody_there_or_somebody_else(worker, tmp_path, monkeypatch):
     note = tmp_path / "note.m4a"
     note.write_bytes(b"hello")
-    with server.VoiceServer(0, worker) as closed:
+    with server.VoiceServer(0, worker, "af_heart") as closed:
         port = closed.server_address[1]
     assert remote.transcribe(port, note) is None
 
     monkeypatch.setattr(server, "PROGRAM", "another program")
-    with server.VoiceServer(0, worker) as other:
+    with server.VoiceServer(0, worker, "af_heart") as other:
         threading.Thread(target=other.serve_forever, args=(0.01,)).start()
         assert remote.transcribe(other.server_address[1], note) is None
         other.shutdown()

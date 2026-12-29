@@ -27,11 +27,14 @@ def transcribe(port: int, file: Path, expect: Sequence[str] = ()) -> dict[str, A
         raise NotAudioError(str(error).replace("this", file.name, 1)) from error
 
 
-def speak(port: int, text: str, voice: str) -> tuple[dict[str, Any], bytes] | None:
-    """The server's timings and WAV file for a text, or None: no server, or the text is too long for it."""
+def speak(port: int, text: str, voice: str | None, *, timed: bool) -> tuple[dict[str, Any], bytes] | None:
+    """The server's answer and WAV file for a text, or None: no server, or the text is too long for it.
+
+    Without a voice the server speaks with its own default.
+    """
     if not is_there(port):
         return None
-    answer = _ask(port, "/speak", json.dumps({"text": text, "voice": voice, "timings": True}).encode())
+    answer = _ask(port, "/speak", json.dumps({"text": text, "voice": voice, "timings": timed}).encode())
     return (answer, base64.b64decode(answer.pop("wav"))) if answer else None
 
 

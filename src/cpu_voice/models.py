@@ -16,7 +16,12 @@ from typing import BinaryIO
 from cpu_voice.errors import VoiceError
 
 DEFAULT_FOLDER = "~/local-ai/models-cpu/cpu-voice"
-VOICES = ("af_heart", "af_bella", "am_michael", "bf_emma", "bm_george")
+KOKORO_VOICES = ("af_heart", "af_bella", "am_michael", "bf_emma", "bm_george")
+PHONON_VOICES = {"zoey": "NbpkqMVS3CJeq2j8"}
+"""Name, and the name of its file."""
+VOICES = (*PHONON_VOICES, *KOKORO_VOICES)
+FALLBACK_VOICE = "af_heart"
+"""Speaks when Phonon cannot be loaded."""
 BLOCK_BYTES = 1 << 20
 TIMEOUT_SECONDS = 60
 
@@ -51,7 +56,32 @@ LISTENING = (
         ("silero_vad_16k_op15.onnx", "59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b"),
     ),
 )
-SPEAKING = (
+PHONON = (
+    *_files(
+        "phonon",
+        "gradium/phonon-31m-en/resolve/a924866d9e6e2ad91fc3c797d3ef28587f021026",
+        ("config.json", "b5d0f88353638370d94035b7d73d7d6577c0554d78f8d7ecfd40490aae39ae85"),
+        ("tokenizer.json", "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936"),
+        ("tokenizer.model", "82e4572006d64d483317074c22c368e87779640b6f3a9dcd07b7caae32b030ce"),
+        ("model.q8.gguf", "a7d9aad2cd6dc66473f24a08bc6d2939030ef4d751ef82349361fbef3272dbae"),
+    ),
+    *_files(
+        "phonon-voices",
+        "gradium/phonon-voices/resolve/6eb682034a8b7ddf8b0cc14664975b93f1bcb403",
+        (
+            "voices/NbpkqMVS3CJeq2j8.safetensors",
+            "97c7f8c253413574406ab80dd23f49c3ebb2517163b00a9bf86b9c4cf43e7e23",
+        ),
+    ),
+)
+"""Apache 2.0, unlike the larger Phonon models, which may not be used to earn money."""
+CLOCK = _files(
+    "clock",
+    "Xenova/wav2vec2-base-960h/resolve/a19f851b3d42865797e410752b4c570c871e4825",
+    ("vocab.json", "4178db26b3c7570f6a47f14ac6a1c7b32950b8c2800fb097287e53776934f1c5"),
+    ("onnx/model_int8.onnx", "a4249bb7b7bcbe391be19980922b0523c0907e976a9e5d5aabfadb40fcea5058"),
+)
+KOKORO = (
     *_files(
         "kokoro",
         "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped/resolve/dd4401a9add81ac692d20e240d22ec9dda82cc29",
@@ -77,6 +107,8 @@ SPEAKING = (
     ),
 )
 
+EVERYTHING = (*LISTENING, *PHONON, *CLOCK, *KOKORO)
+
 type OpenUrl = Callable[[str, int], tuple[BinaryIO, int]]
 """Opens an address from a byte on; gives the stream and the byte it really begins at."""
 
@@ -84,6 +116,14 @@ type OpenUrl = Callable[[str, int], tuple[BinaryIO, int]]
 def model_folder(environment: "os._Environ[str] | dict[str, str]") -> Path:
     """Where the models are: $CPU_VOICE_MODELS, or the folder all CPU models share on this machine."""
     return Path(environment.get("CPU_VOICE_MODELS") or DEFAULT_FOLDER).expanduser()
+
+
+def default_voice(environment: "os._Environ[str] | dict[str, str]") -> str:
+    """The voice for those who name none: $CPU_VOICE_DEFAULT, or the first of VOICES."""
+    voice = environment.get("CPU_VOICE_DEFAULT") or VOICES[0]
+    if voice not in VOICES:
+        raise VoiceError(f"CPU_VOICE_DEFAULT is {voice!r}, but the voices are {', '.join(VOICES)}")
+    return voice
 
 
 def require(folder: Path, files: Iterable[ModelFile]) -> None:

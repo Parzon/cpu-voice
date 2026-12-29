@@ -21,7 +21,7 @@ from cpu_voice.names import (
     UNITS,
     UNITS_ONLY_ATTACHED,
 )
-from cpu_voice.numerals import cardinal, digits, in_pairs, ordinal, spoken
+from cpu_voice.numerals import ONES, TENS, cardinal, digits, in_pairs, ordinal, spoken
 
 NUMBER = r"[0-9]{1,3}(?:,[0-9]{2,3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)*|\.[0-9]+"
 MONEY = re.compile(rf"(?:US|A|C|HK|S)?([$£€₹¥])({NUMBER})(?:(k|m|mn|b|bn|t|tn|cr|L)|\+)?", re.IGNORECASE)
@@ -300,7 +300,7 @@ KNOWN_AS_WRITTEN = {"GitHub", "YouTube", "JavaScript", "PlayStation", "LaTeX"}
 
 def _name(text: str) -> str:
     """Take a name apart at hyphens, underscores, capitals and digits, and say the parts one by one."""
-    said = []
+    said: list[str] = []
     for part in re.split(r"[-_+]", text):
         if (whole := _known(part)) is not None:
             said.append(whole)
@@ -308,11 +308,16 @@ def _name(text: str) -> str:
         for piece in re.findall(r"[0-9]+(?:\.[0-9]+)*|[A-Z]+(?![a-z])|[A-Z]?[a-z']+|[^\W0-9_]+", part):
             if piece[0].isdigit():
                 pairs = re.fullmatch(r"[1-9][0-9]{3}", piece)
+                if said and re.split("[ -]", said[-1])[-1] in SMALL_NUMBERS and part != text:
+                    said[-1] += ","  # "3.1-8B" is not three point eighteen
                 said.append(in_pairs(int(piece)) if pairs else spoken(piece))
             else:
                 known = _known(piece)
                 said.append(piece if known is None else known)
     return " ".join(said)
+
+
+SMALL_NUMBERS = {*ONES, *TENS}
 
 
 def _known(text: str) -> str | None:

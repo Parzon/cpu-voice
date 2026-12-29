@@ -23,7 +23,7 @@ class Tones:
         self.said.append(phonemes)
         tone = 0.3 * np.sin(np.arange(STEP) * 2 * np.pi * 400 / RATE).astype(np.float32)
         parts = [np.zeros(STEP, np.float32) if letter in QUIET else tone for letter in phonemes]
-        return Take(np.concatenate(parts), np.arange(len(phonemes) + 1) * float(STEP) + 0.05 * RATE)
+        return Take(np.concatenate(parts), np.arange(len(phonemes) + 1) * float(STEP))
 
 
 def letters(sentence):
@@ -53,6 +53,17 @@ def test_a_word_is_timed_where_it_sounds():
         assert np.abs(sound[begin : begin + STEP]).max() > 0.1
         assert np.abs(sound[end - STEP : end]).max() > 0.1
         assert word.end - word.start == pytest.approx(0.2, abs=0.02)
+
+
+def test_a_voice_that_gives_no_times_still_speaks():
+    class Untimed(Tones):
+        def say(self, phonemes):
+            return Take(super().say(phonemes).sound, None)
+
+    sound = []
+    spoken = speak("Hello dear world", letters, Untimed(), sound.append)
+    assert spoken.words == []
+    assert spoken.seconds == pytest.approx(sum(map(len, sound)) / RATE, abs=0.001)
 
 
 def test_words_without_sound_last_no_time_and_unreadable_ones_are_named():

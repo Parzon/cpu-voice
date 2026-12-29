@@ -1,4 +1,4 @@
-"""The speaking model: Kokoro turns phonemes into sound and says how long each one lasts."""
+"""The speaking engine Kokoro: it turns phonemes into sound and says how long each one lasts."""
 
 import json
 from pathlib import Path
@@ -7,12 +7,14 @@ from typing import TYPE_CHECKING
 import numpy as np
 import onnxruntime
 
-from cpu_voice.speak import Take
+from cpu_voice.speak import RATE, Take
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 LONGEST = 510
+LATE_SECONDS = 0.05
+"""A phoneme is heard this much before the place Kokoro gives for it."""
 
 
 class SpeakingModel:
@@ -51,7 +53,8 @@ class SpeakingModel:
         frames = np.concatenate(([0.0], np.cumsum(lengths[0])))
         spoken = np.array([number is not None for number in known], np.int64)
         first = 1 + np.concatenate(([0], np.cumsum(spoken)))  # the first token is a mark for the beginning
-        return Take(sound, frames[first] * len(sound) / frames[-1])
+        places = frames[first] * len(sound) / frames[-1]
+        return Take(sound, np.maximum(places - LATE_SECONDS * RATE, 0.0))
 
 
 class ModelMouth:
